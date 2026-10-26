@@ -1,0 +1,535 @@
+# Scraifall
+
+Scraifall is a notebook-driven Magic: The Gathering card intelligence project built on Scryfall bulk data. The reusable Python package published inside this repository is named `mtg-card-intel`, and its import path is `mtg_card_intel`.
+
+## Relevant links
+
+- [Scryfall API overview](https://scryfall.com/docs/api)
+- [Scryfall bulk data documentation](https://scryfall.com/docs/api/bulk-data)
+- [Scryfall card objects](https://scryfall.com/docs/api/cards)
+- [Scryfall image handling](https://scryfall.com/docs/api/images)
+- [Scryfall tag references](https://scryfall.com/docs/api/tags)
+- [uv documentation](https://docs.astral.sh/uv/)
+- [ChromaDB documentation](https://docs.trychroma.com/)
+- [Sentence Transformers documentation](https://www.sbert.net/)
+
+## Data usage and attribution
+
+- Scraifall uses Scryfall bulk data and Scryfall-hosted card image URLs as its upstream source.
+- Card data and imagery remain subject to Scryfall's API rules and the broader Wizards Fan Content context described in the Scryfall documentation.
+- This project should not imply endorsement by Scryfall and should not simply repackage or proxy Scryfall data without adding original value.
+- If you build a UI on top of this project, do not paywall raw Scryfall-derived access.
+- If you display `art_crop` images, make sure the same interface also presents artist and copyright attribution or shows the full card image elsewhere in that interface.
+- Local image caching in `data/images/` is for application and research workflows inside this project; caching does not change the underlying usage restrictions.
+
+## What it does
+
+- Syncs canonical card data from Scryfall bulk exports into local SQLite.
+- Builds an FTS5 lexical baseline for exact and text search.
+- Stores semantic embeddings in persistent ChromaDB.
+- Caches card images locally for later visual retrieval.
+- Exposes reusable Python functions that notebooks call.
+
+## Architecture
+
+### High-level components
+
+```mermaid
+flowchart LR
+    S[Scryfall bulk data\nand image URLs] --> I[ingest.py]
+    I --> N[normalize.py]
+    N --> DB[(SQLite)]
+    N --> IMG[data/images]
+    DB --> R[retrieval.py]
+    DB --> E[embeddings.py]
+    E --> C[(ChromaDB)]
+    C --> R
+    R --> NB[Notebooks / Python API]
+```
+
+### Bulk-sync and indexing flow
+
+```mermaid
+flowchart TD
+    A[sync_bulk_data] --> B{Local bulk file\nalready exists?}
+    B -- yes --> C[Reuse local .jsonl.gz]
+    B -- no --> D[Download bulk from Scryfall]
+    C --> E[Stream JSONL records]
+    D --> E
+    E --> F[Normalize cards / faces / images]
+    F --> G[Replace SQLite rows]
+    G --> H[Rebuild FTS5 index]
+    H --> I[Mark semantic index stale]
+    I --> J[build_text_index]
+    J --> K[Read cards from SQLite]
+    K --> L[Create embedding text]
+    L --> M[Embed in batches]
+    M --> N[Upsert into ChromaDB]
+```
+
+### Retrieval flow
+
+```mermaid
+flowchart TD
+    Q[User query] --> T{Query type}
+    T -- name --> N1[Name lookup\nSQLite]
+    T -- oracle --> L1[FTS lexical search\nSQLite]
+    T -- oracle_semantic --> S1[Semantic query\nChromaDB]
+    T -- filters only --> F1[Structured filter\nSQLite]
+    N1 --> D[Deduplicate by oracle_id\nprefer earliest printing]
+    L1 --> D
+    S1 --> D
+    F1 --> D
+    D --> O[CardMatch results]
+```
+
+### Local data layout
+
+```mermaid
+flowchart LR
+    subgraph data/
+        RAW[raw/*.jsonl.gz]
+        SQLITE[mtg_cards.sqlite3]
+        CHROMA[chroma/]
+        IMAGES[images/<card_id>/...]
+        BENCH[benchmarks/example_queries.json]
+        INDEX[text_index_state.json]
+    end
+
+    RAW --> SQLITE
+    SQLITE --> CHROMA
+    SQLITE --> IMAGES
+    SQLITE --> INDEX
+```
+
+### SQLite tables
+
+```mermaid
+erDiagram
+    cards ||--o{ card_faces : has
+    cards ||--o{ images : has
+    cards ||--o{ art_tags : tagged_with
+    cards ||--o{ oracle_tags : tagged_with
+    bulk_sync_runs {
+        int id
+        string bulk_type
+        string updated_at
+        string local_path
+        string status
+    }
+    cards {
+        string scryfall_id
+        string oracle_id
+        string name
+        string type_line
+        string oracle_text
+        string released_at
+    }
+    card_faces {
+        string card_id
+        int face_index
+        string name
+        string oracle_text
+    }
+    images {
+        string image_id
+        string card_id
+        string image_version
+        string local_path
+        string status
+    }
+    art_tags {
+        string card_id
+        string tag
+        string source
+    }
+    oracle_tags {
+        string card_id
+        string tag
+        string source
+    }
+```
+
+Notes:
+
+- `cards`, `card_faces`, and `images` are populated by the current bulk sync pipeline.
+- `art_tags` and `oracle_tags` are modeled in SQLite, but real tag-ingestion is still not implemented, so notebook 05 is currently closer to a scaffold than a finished workflow.
+- ChromaDB stores semantic text embeddings; SQLite remains the source of truth for card metadata and lexical search.
+
+## Project layout
+
+- `src/mtg_card_intel/` — reusable package modules.
+- `notebooks/` — notebook workflow from ingestion to evaluation.
+- `tests/` — unit tests using local fixtures and fakes.
+- `data/` — runtime data directory for database, caches, and benchmarks.
+
+## Suggested workflow
+
+1. Create a virtual environment.
+2. Install the package in editable mode.
+3. Run notebooks in order:
+   - `01_sync_bulk_data.ipynb`
+   - `02_cache_images.ipynb`
+   - `03_lexical_baseline.ipynb`
+   - `04_semantic_search.ipynb`
+   - `05_tags_and_visual_search.ipynb`
+   - `06_evaluation.ipynb`
+
+## Quick start
+
+```bash
+cd /Users/daniels/git/scraifall
+uv venv
+uv sync
+```
+
+Then in Python:
+
+```python
+from mtg_card_intel import sync_bulk_data, ensure_text_index, find_cards
+
+sync_bulk_data(verbose=True)
+ensure_text_index()
+results = find_cards(oracle="destroy target creature", top_k=5)
+```
+
+## Exported API and examples
+
+The package intentionally exposes a small top-level API for notebooks and scripts.
+
+### `sync_bulk_data`
+
+Reuse the local bulk cache by default, normalize it, and persist it to SQLite. Download a fresh Scryfall bulk only when needed or when you explicitly force it.
+
+```python
+from mtg_card_intel import sync_bulk_data
+
+report = sync_bulk_data()
+print(report.status, report.row_count, report.local_path)
+print(report.downloaded, report.rebuilt_database, report.semantic_index_stale)
+```
+
+Common sync variants:
+
+```python
+# Reuse the local bulk if it already exists; rebuild SQLite from it when needed.
+report = sync_bulk_data()
+
+# Rebuild SQLite from the already-downloaded bulk file.
+report = sync_bulk_data(rebuild_db=True)
+
+# Force a fresh download from Scryfall and rebuild SQLite.
+report = sync_bulk_data(force_download=True)
+
+# Backward-compatible alias for forcing both steps.
+report = sync_bulk_data(force=True)
+
+# Silence notebook logging if you want a quieter cell.
+report = sync_bulk_data(verbose=False)
+```
+
+### `cache_images`
+
+Download card image assets referenced in the local database.
+
+```python
+from mtg_card_intel import cache_images
+
+report = cache_images(image_version="art_crop", limit=100, only_missing=True, verbose=True)
+print(report.downloaded, report.failed)
+```
+
+Useful image-cache variants:
+
+```python
+# Quieter notebook cell.
+report = cache_images(verbose=False)
+
+# Full card renders instead of art crops.
+report = cache_images(image_version="normal", limit=20)
+
+# Re-check every matching image row, not just missing files.
+report = cache_images(image_version="art_crop", only_missing=False)
+```
+
+### `build_text_index`
+
+Build the persistent semantic text index in ChromaDB. It now runs in batches and prints lightweight progress by default, which is helpful because the first full run can take minutes on CPU. Use this when you explicitly want to rebuild the index.
+
+```python
+from mtg_card_intel import build_text_index
+
+index_report = build_text_index(rebuild=True)
+print(index_report.collection_name, index_report.indexed_count)
+```
+
+Useful indexing variants:
+
+```python
+# Quieter notebook cell.
+index_report = build_text_index(rebuild=True, verbose=False)
+
+# Smaller batches if you want more frequent progress updates.
+index_report = build_text_index(rebuild=True, batch_size=128)
+```
+
+### `ensure_text_index`
+
+Check the saved text-index state and only rebuild the semantic index when it is stale or missing. This is the recommended default for day-to-day notebook use.
+
+```python
+from mtg_card_intel import ensure_text_index
+
+index_report = ensure_text_index()
+print(index_report.collection_name, index_report.indexed_count, index_report.rebuilt)
+```
+
+Useful `ensure_text_index` variants:
+
+```python
+# Quieter notebook cell.
+index_report = ensure_text_index(verbose=False)
+
+# Rebuild with smaller batches if the state says the index is stale.
+index_report = ensure_text_index(batch_size=128)
+```
+
+### `find_card_by_name`
+
+Find a card by exact, partial, or fuzzy name.
+
+```python
+from mtg_card_intel import find_card_by_name
+
+card = find_card_by_name("Lightning Bolt")
+print(card.name, card.oracle_text)
+
+fuzzy = find_card_by_name("Lighning Bolt")
+print(fuzzy.name)
+```
+
+### `find_cards`
+
+General retrieval entrypoint. It uses a structured keyword-argument style for notebooks and programmatic use. Supported retrieval routes are `name`, literal Oracle text, semantic Oracle text, and structured `filters`.
+
+Structured Oracle-text search:
+
+```python
+from mtg_card_intel import find_cards
+
+results = find_cards(oracle="destroy target creature", top_k=5)
+for match in results:
+    print(match.card.name, match.card.set_code, match.card.released_at)
+```
+
+Structured semantic search with filters:
+
+```python
+results = find_cards(
+    oracle_semantic="kill any monster",
+    colors=["B"],
+    mv=3,
+    top_k=5,
+)
+```
+
+Structured filter-only search:
+
+```python
+results = find_cards(
+    colors=["B"],
+    types=["Creature"],
+    rarity="rare",
+    has_image=True,
+    top_k=10,
+)
+```
+
+Name-only search:
+
+```python
+results = find_cards(name="Soul", top_k=10)
+```
+
+
+### `find_cards_by_art_tag`
+
+Find cards using art tags stored in the local database.
+
+```python
+from mtg_card_intel import find_cards_by_art_tag
+
+results = find_cards_by_art_tag("cat", top_k=10)
+for match in results:
+    print(match.card.name)
+```
+
+### `find_cards_by_image_query`
+
+This is a declared phase-2 interface for future CLIP-style image retrieval. It is not implemented yet.
+
+```python
+from mtg_card_intel import find_cards_by_image_query
+
+try:
+    find_cards_by_image_query("card with a cat in the art")
+except NotImplementedError as exc:
+    print(exc)
+```
+
+### `get_settings` and `configure_settings`
+
+Inspect or override where the project stores local data.
+
+```python
+from pathlib import Path
+from mtg_card_intel import Settings, configure_settings, get_settings
+
+settings = get_settings()
+print(settings.database_path)
+
+custom = Settings(
+    data_dir=Path("./local-data"),
+    raw_dir=Path("./local-data/raw"),
+    images_dir=Path("./local-data/images"),
+    chroma_dir=Path("./local-data/chroma"),
+    database_path=Path("./local-data/mtg_cards.sqlite3"),
+    benchmark_path=Path("./local-data/benchmarks/example_queries.json"),
+)
+configure_settings(custom)
+```
+
+### `LocalEmbeddingProvider` and `RemoteEmbeddingProvider`
+
+The retrieval layer defaults to local embeddings, but the provider interface is exposed so the indexing/query stack can evolve later.
+
+```python
+from mtg_card_intel import LocalEmbeddingProvider
+
+provider = LocalEmbeddingProvider()
+```
+
+`RemoteEmbeddingProvider` currently exists as an extension point and is not implemented.
+
+## Contributing
+
+### 1. Clone and set up the environment
+
+This project uses `uv` for environment and dependency management.
+
+```bash
+cd /Users/daniels/git/scraifall
+uv venv
+uv sync
+```
+
+Notes:
+
+- `uv venv` creates the local `.venv/`.
+- `uv sync` installs both runtime dependencies and the `dev` dependency group from `pyproject.toml`.
+- `uv.lock` should stay committed so contributors get a reproducible environment.
+
+### 2. Verify the environment
+
+```bash
+uv run python --version
+uv run python -c "import mtg_card_intel; print('ok')"
+uv run python -m unittest discover -s tests -v
+```
+
+### 3. Format and lint the code
+
+This project uses `black` for formatting and `pylint` for linting. Both tools are configured in `pyproject.toml` so contributors share the same defaults.
+
+Format the Python source and tests:
+
+```bash
+uv run black src tests
+```
+
+Run the linter on the package code:
+
+```bash
+uv run pylint src/mtg_card_intel
+```
+
+Notes:
+
+- `black` and `pylint` are installed through the `dev` dependency group.
+- The current formatter and linter line length is `100` characters.
+- The lint config intentionally allows a few project-shaped patterns such as lazy optional imports and richer config/report dataclasses.
+
+### 4. Work with notebooks
+
+To run a notebook from the command line:
+
+```bash
+uv run jupyter execute notebooks/01_sync_bulk_data.ipynb
+
+# Or run with a quieter sync cell after editing the notebook:
+# report = sync_bulk_data(verbose=False)
+```
+
+To run all notebooks in order:
+
+```bash
+for nb in notebooks/*.ipynb; do
+  echo "Running $nb"
+  uv run jupyter execute "$nb"
+done
+```
+
+The notebooks are intentionally split by stage so contributors can debug and iterate without re-running the whole pipeline every time.
+
+To open the interactive notebook UI locally:
+
+```bash
+uv run jupyter lab
+```
+
+### 5. Use the project in VS Code
+
+If VS Code does not automatically detect the interpreter, select it manually:
+
+- Interpreter path: `/absolute/path/to/project/.venv/bin/python`
+
+If notebook execution asks for `ipykernel` even after `uv sync`, register the kernel explicitly:
+
+```bash
+uv run python -m ipykernel install --user --name mtg-card-intel --display-name "mtg-card-intel"
+```
+
+### 6. Keep the repo clean
+
+Before committing, make sure generated local data is not tracked:
+
+- `.venv/`
+- `__pycache__/`
+- `.ipynb_checkpoints/`
+- `data/raw/`
+- `data/images/`
+- `data/chroma/`
+- local SQLite databases under `data/`
+
+Run this before opening a PR:
+
+```bash
+git status
+```
+
+If generated files were already added before `.gitignore` was in place, untrack them once:
+
+```bash
+git rm -r --cached .venv data/raw data/images data/chroma
+git rm --cached data/*.sqlite3 2>/dev/null || true
+```
+
+### 7. Suggested contribution flow
+
+1. Sync the environment with `uv sync`.
+2. Make a focused change in `src/`.
+3. Run `uv run black src tests`.
+4. Run `uv run pylint src/mtg_card_intel`.
+5. Re-run the most relevant notebook or unit test.
+6. Run the full unit test suite.
+7. Confirm `git status` only shows intentional source changes.

@@ -1,0 +1,383 @@
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+from mtg_card_intel.config import Settings, configure_settings
+from mtg_card_intel.embeddings import EmbeddingProvider
+from mtg_card_intel.index_state import mark_text_index_stale
+from mtg_card_intel.normalize import build_search_text
+from mtg_card_intel.retrieval import (
+    by_hybrid,
+    by_name,
+    by_text_semantics,
+    ensure_text_index,
+    find_card_by_name,
+    find_cards,
+    find_cards_by_art_tag,
+)
+from mtg_card_intel.storage import SQLiteStore
+
+
+class FakeCollection:
+    def __init__(self):
+        self.docs = {}
+
+    def upsert(self, ids, documents, metadatas=None, embeddings=None):
+        for idx, doc in zip(ids, documents):
+            self.docs[idx] = doc
+
+    def query(self, query_texts=None, query_embeddings=None, n_results=10):
+        query = query_texts[0] if query_texts else ""
+        if query_embeddings is not None or "kill" in query.lower() or "destroy" in query.lower():
+            ids = [["murder-new", "healer"]]
+            distances = [[0.1, 0.7]]
+            documents = [[self.docs.get("murder-new", ""), self.docs.get("healer", "")]]
+        else:
+            ids = [["healer", "murder-new"]]
+            distances = [[0.2, 0.8]]
+            documents = [[self.docs.get("healer", ""), self.docs.get("murder-new", "")]]
+        return {"ids": ids, "distances": distances, "documents": documents}
+
+    def delete(self, where=None):
+        self.docs.clear()
+
+
+class FakeClient:
+    def __init__(self):
+        self.collection = FakeCollection()
+
+    def get_or_create_collection(self, name, **kwargs):
+        return self.collection
+
+
+class FakeProvider(EmbeddingProvider):
+    name = "fake"
+
+    def __init__(self):
+        self.calls = []
+
+    def embed_documents(self, texts):
+        self.calls.append(list(texts))
+        return [[1.0, 0.0] for _ in texts]
+
+    def embed_query(self, text):
+        return [1.0, 0.0]
+
+
+class RetrievalTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        base = Path(self.tempdir.name)
+        configure_settings(
+            Settings(
+                data_dir=base / "data",
+                raw_dir=base / "data" / "raw",
+                images_dir=base / "data" / "images",
+                chroma_dir=base / "data" / "chroma",
+                database_path=base / "data" / "mtg.sqlite3",
+                benchmark_path=base / "data" / "benchmarks" / "example_queries.json",
+            )
+        )
+        self.settings = configure_settings.__globals__["_SETTINGS"]
+        self.store = SQLiteStore(self.settings.database_path)
+        self.store.initialize()
+        cards = [
+            {
+                "scryfall_id": "murder-old",
+                "oracle_id": "o1",
+                "name": "Murder",
+                "mana_cost": "{1}{B}{B}",
+                "cmc": 3,
+                "type_line": "Instant",
+                "oracle_text": "Destroy target creature.",
+                "search_text": build_search_text(
+                    {
+                        "name": "Murder",
+                        "type_line": "Instant",
+                        "oracle_text": "Destroy target creature.",
+                        "keywords": [],
+                        "colors": ["B"],
+                        "color_identity": ["B"],
+                        "rarity": "common",
+                        "set": "m13",
+                        "layout": "normal",
+                    }
+                ),
+                "colors": ["B"],
+                "color_identity": ["B"],
+                "keywords": [],
+                "legalities": {"modern": "legal"},
+                "set_code": "m13",
+                "collector_number": "101",
+                "rarity": "common",
+                "layout": "normal",
+                "image_status": "highres_scan",
+                "released_at": "2012-07-13",
+                "flavor_text": None,
+                "has_image": True,
+                "metadata": {},
+            },
+            {
+                "scryfall_id": "murder-new",
+                "oracle_id": "o1",
+                "name": "Murder",
+                "mana_cost": "{1}{B}{B}",
+                "cmc": 3,
+                "type_line": "Instant",
+                "oracle_text": "Destroy target creature.",
+                "search_text": build_search_text(
+                    {
+                        "name": "Murder",
+                        "type_line": "Instant",
+                        "oracle_text": "Destroy target creature.",
+                        "keywords": [],
+                        "colors": ["B"],
+                        "color_identity": ["B"],
+                        "rarity": "uncommon",
+                        "set": "fdn",
+                        "layout": "normal",
+                    }
+                ),
+                "colors": ["B"],
+                "color_identity": ["B"],
+                "keywords": [],
+                "legalities": {"modern": "legal"},
+                "set_code": "fdn",
+                "collector_number": "101",
+                "rarity": "uncommon",
+                "layout": "normal",
+                "image_status": "highres_scan",
+                "released_at": "2024-07-13",
+                "flavor_text": None,
+                "has_image": True,
+                "metadata": {},
+            },
+            {
+                "scryfall_id": "healer",
+                "oracle_id": "o2",
+                "name": "Soul Warden",
+                "mana_cost": "{W}",
+                "cmc": 1,
+                "type_line": "Creature — Human Cleric",
+                "oracle_text": "Whenever another creature enters, you gain 1 life.",
+                "search_text": build_search_text(
+                    {
+                        "name": "Soul Warden",
+                        "type_line": "Creature — Human Cleric",
+                        "oracle_text": "Whenever another creature enters, you gain 1 life.",
+                        "keywords": [],
+                        "colors": ["W"],
+                        "color_identity": ["W"],
+                        "rarity": "uncommon",
+                        "set": "10e",
+                        "layout": "normal",
+                    }
+                ),
+                "colors": ["W"],
+                "color_identity": ["W"],
+                "keywords": [],
+                "legalities": {"modern": "legal"},
+                "set_code": "10e",
+                "collector_number": "38",
+                "rarity": "uncommon",
+                "layout": "normal",
+                "image_status": "highres_scan",
+                "released_at": "2007-07-13",
+                "flavor_text": None,
+                "has_image": True,
+                "metadata": {},
+            },
+        ]
+        self.store.replace_cards(cards, [], [])
+        self.store.upsert_tags("art", [("healer", "cat", "test")])
+
+    def tearDown(self):
+        self.tempdir.cleanup()
+
+    def test_find_card_by_name_and_partial_matches(self):
+        exact = find_card_by_name("Murder", settings=self.settings)
+        fuzzy = find_card_by_name("Murdre", settings=self.settings)
+        partial = by_name("Soul", settings=self.settings)
+        self.assertEqual(exact.name, "Murder")
+        self.assertEqual(exact.released_at, "2012-07-13")
+        self.assertEqual(fuzzy.name, "Murder")
+        self.assertTrue(any(match.card.name == "Soul Warden" for match in partial))
+
+    def test_semantic_and_hybrid_queries_return_deduped_first_printing(self):
+        fake_client = FakeClient()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            from mtg_card_intel.retrieval import build_text_index
+
+            provider = FakeProvider()
+            build_text_index(provider=provider, rebuild=True, settings=self.settings)
+            semantic = by_text_semantics(
+                "kill any monster",
+                top_k=5,
+                min_score=0.2,
+                provider=provider,
+                settings=self.settings,
+            )
+            hybrid = by_hybrid(
+                "destroy target creature",
+                filters={"colors": ["B"], "cmc_max": 3},
+                top_k=5,
+                min_score=0.2,
+                provider=provider,
+                settings=self.settings,
+            )
+
+        self.assertEqual(semantic[0].card.name, "Murder")
+        self.assertEqual(semantic[0].card.released_at, "2012-07-13")
+        self.assertEqual(len({match.card.oracle_id for match in semantic}), len(semantic))
+        self.assertEqual(hybrid[0].card.name, "Murder")
+        self.assertEqual(hybrid[0].card.released_at, "2012-07-13")
+        self.assertEqual(len({match.card.oracle_id for match in hybrid}), len(hybrid))
+
+    def test_literal_oracle_text_query_uses_lexical_path(self):
+        matches = find_cards(oracle="destroy target creature", top_k=5, settings=self.settings)
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].mode, "oracle")
+        self.assertEqual(matches[0].card.name, "Murder")
+        self.assertEqual(matches[0].card.released_at, "2012-07-13")
+
+    def test_structured_find_cards_api(self):
+        fake_client = FakeClient()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            from mtg_card_intel.retrieval import build_text_index
+
+            provider = FakeProvider()
+            build_text_index(provider=provider, rebuild=True, settings=self.settings)
+            oracle_matches = find_cards(
+                oracle="destroy target creature", top_k=5, settings=self.settings
+            )
+            semantic_matches = find_cards(
+                oracle_semantic="kill any monster",
+                colors=["B"],
+                mv=3,
+                top_k=5,
+                min_score=0.2,
+                provider=provider,
+                settings=self.settings,
+            )
+        filtered_matches = find_cards(
+            colors=["B"],
+            mv=3,
+            top_k=5,
+            settings=self.settings,
+        )
+        self.assertEqual(oracle_matches[0].card.name, "Murder")
+        self.assertEqual(oracle_matches[0].mode, "oracle")
+        self.assertEqual(semantic_matches[0].card.name, "Murder")
+        self.assertEqual(filtered_matches[0].card.name, "Murder")
+
+    def test_build_text_index_logs_progress_and_batches(self):
+        fake_client = FakeClient()
+        provider = FakeProvider()
+        output = StringIO()
+        with (
+            patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client),
+            redirect_stdout(output),
+        ):
+            from mtg_card_intel.retrieval import build_text_index
+
+            report = build_text_index(
+                provider=provider,
+                rebuild=True,
+                batch_size=2,
+                verbose=True,
+                settings=self.settings,
+            )
+
+        self.assertEqual(report.indexed_count, 3)
+        self.assertEqual(len(provider.calls), 2)
+        self.assertEqual(len(provider.calls[0]), 2)
+        self.assertEqual(len(provider.calls[1]), 1)
+        text = output.getvalue()
+        self.assertIn("Building text index for 3 cards", text)
+        self.assertIn("Processing batch 1", text)
+        self.assertIn("Indexed 3/3 cards", text)
+        self.assertIn("Text index completed", text)
+
+    def test_ensure_text_index_skips_when_state_is_fresh(self):
+        fake_client = FakeClient()
+        provider = FakeProvider()
+        with patch(
+            "mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client
+        ):
+            from mtg_card_intel.retrieval import build_text_index
+
+            initial = build_text_index(
+                provider=provider,
+                rebuild=True,
+                batch_size=2,
+                verbose=False,
+                settings=self.settings,
+            )
+            report = ensure_text_index(
+                provider=provider,
+                batch_size=2,
+                verbose=False,
+                settings=self.settings,
+            )
+
+        self.assertTrue(initial.rebuilt)
+        self.assertFalse(report.rebuilt)
+        self.assertEqual(report.indexed_count, 3)
+
+    def test_ensure_text_index_rebuilds_when_state_is_stale(self):
+        fake_client = FakeClient()
+        provider = FakeProvider()
+        with patch(
+            "mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client
+        ):
+            from mtg_card_intel.retrieval import build_text_index
+
+            build_text_index(
+                provider=provider,
+                rebuild=True,
+                batch_size=2,
+                verbose=False,
+                settings=self.settings,
+            )
+
+            latest_sync = self.store.get_latest_completed_sync(self.settings.default_bulk_type)
+            mark_text_index_stale(
+                bulk_type=self.settings.default_bulk_type,
+                source_run_id=int(latest_sync["id"]) if latest_sync else None,
+                bulk_updated_at=latest_sync["updated_at"] if latest_sync else None,
+                reason="test stale state",
+                settings=self.settings,
+            )
+
+            calls_before = len(provider.calls)
+            report = ensure_text_index(
+                provider=provider,
+                batch_size=2,
+                verbose=False,
+                settings=self.settings,
+            )
+
+        self.assertTrue(report.rebuilt)
+        self.assertGreater(len(provider.calls), calls_before)
+
+    def test_rejects_ambiguous_or_empty_structured_inputs(self):
+        with self.assertRaises(ValueError):
+            find_cards(
+                oracle="destroy target creature",
+                oracle_semantic="destroy target creature",
+                settings=self.settings,
+            )
+        with self.assertRaises(ValueError):
+            find_cards(settings=self.settings)
+
+    def test_art_tag_lookup(self):
+        matches = find_cards_by_art_tag("cat", settings=self.settings)
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].card.name, "Soul Warden")
+
+
+if __name__ == "__main__":
+    unittest.main()

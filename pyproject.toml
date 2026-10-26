@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mtg-card-intel"
+version = "0.1.0"
+description = "Notebook-driven MTG card intelligence package built on Scryfall bulk data"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "chromadb>=0.5.0",
+  "sentence-transformers>=3.0.0",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[dependency-groups]
+dev = [
+    "black>=26.0.0",
+    "ipykernel>=7.4.0",
+    "jupyter>=1.1.1",
+    "nbclient>=0.11.0",
+    "pip>=26.2.2",
+    "pylint>=4.0.0",
+]
+
+[tool.pylint.main]
+ignore = [".venv", "data", "notebooks"]
+jobs = 1
+py-version = "3.11"
+
+[tool.pylint."messages control"]
+disable = [
+    "line-too-long",
+    "too-many-instance-attributes",
+    "global-statement",
+    "import-outside-toplevel",
+]
+
+[tool.pylint.format]
+max-line-length = 100
+
+[tool.pylint.design]
+max-args = 10
+max-positional-arguments = 6
+max-locals = 25
+max-branches = 20
+max-attributes = 20
+
+[tool.pylint.reports]
+score = true
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]

@@ -1,0 +1,22 @@
+[
+  {
+    "query": "Lightning Bolt",
+    "mode": "name",
+    "expected": ["Lightning Bolt"]
+  },
+  {
+    "query": "destroy target creature",
+    "mode": "hybrid",
+    "expected_behavior": "returns targeted removal"
+  },
+  {
+    "query": "gain life when creature enters",
+    "mode": "semantic",
+    "expected_behavior": "returns life-gain engine cards"
+  },
+  {
+    "query": "cat",
+    "mode": "art_tag",
+    "expected_behavior": "returns cards tagged with cat art"
+  }
+]

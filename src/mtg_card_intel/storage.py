@@ -1,0 +1,588 @@
+"""SQLite storage helpers for normalized cards, images, tags, and FTS."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterable, Iterator
+
+from .normalize import coerce_json_dict, coerce_json_list
+from .types import CardRecord
+
+SCHEMA_SQL = """
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS cards (
+    scryfall_id TEXT PRIMARY KEY,
+    oracle_id TEXT,
+    name TEXT NOT NULL,
+    mana_cost TEXT,
+    cmc REAL,
+    type_line TEXT,
+    oracle_text TEXT,
+    search_text TEXT,
+    colors TEXT,
+    color_identity TEXT,
+    keywords TEXT,
+    legalities TEXT,
+    set_code TEXT,
+    collector_number TEXT,
+    rarity TEXT,
+    layout TEXT,
+    image_status TEXT,
+    released_at TEXT,
+    flavor_text TEXT,
+    has_image INTEGER DEFAULT 0,
+    metadata_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS card_faces (
+    card_id TEXT NOT NULL,
+    face_index INTEGER NOT NULL,
+    name TEXT,
+    mana_cost TEXT,
+    type_line TEXT,
+    oracle_text TEXT,
+    flavor_text TEXT,
+    image_status TEXT,
+    image_uris TEXT,
+    metadata_json TEXT,
+    PRIMARY KEY (card_id, face_index),
+    FOREIGN KEY(card_id) REFERENCES cards(scryfall_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS images (
+    image_id TEXT PRIMARY KEY,
+    card_id TEXT NOT NULL,
+    face_index INTEGER,
+    image_version TEXT NOT NULL,
+    remote_url TEXT,
+    local_path TEXT,
+    status TEXT NOT NULL,
+    downloaded_at TEXT,
+    FOREIGN KEY(card_id) REFERENCES cards(scryfall_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS art_tags (
+    card_id TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    source TEXT DEFAULT 'manual',
+    PRIMARY KEY (card_id, tag),
+    FOREIGN KEY(card_id) REFERENCES cards(scryfall_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS oracle_tags (
+    card_id TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    source TEXT DEFAULT 'manual',
+    PRIMARY KEY (card_id, tag),
+    FOREIGN KEY(card_id) REFERENCES cards(scryfall_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS bulk_sync_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bulk_type TEXT NOT NULL,
+    download_uri TEXT,
+    updated_at TEXT,
+    source_etag TEXT,
+    local_path TEXT,
+    row_count INTEGER DEFAULT 0,
+    status TEXT NOT NULL,
+    message TEXT,
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
+    name,
+    oracle_text,
+    type_line,
+    search_text,
+    content=''
+);
+"""
+
+
+@contextmanager
+def connect(db_path: Path) -> Iterator[sqlite3.Connection]:
+    """Yield a SQLite connection configured with row access by column name."""
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+class SQLiteStore:
+    """Storage facade over the local SQLite database used by the project."""
+
+    def __init__(self, db_path: Path):
+        self.db_path = db_path
+
+    def initialize(self) -> None:
+        """Create the SQLite schema if it does not already exist."""
+
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with connect(self.db_path) as conn:
+            conn.executescript(SCHEMA_SQL)
+            conn.commit()
+
+    def start_sync_run(
+        self,
+        *,
+        bulk_type: str,
+        download_uri: str | None,
+        updated_at: str | None,
+        source_etag: str | None,
+        local_path: str | None,
+        started_at: str,
+        status: str = "started",
+        message: str | None = None,
+    ) -> int:
+        """Record the start of a bulk-sync attempt and return its run ID."""
+
+        with connect(self.db_path) as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO bulk_sync_runs (
+                    bulk_type, download_uri, updated_at, source_etag, local_path,
+                    row_count, status, message, started_at
+                ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
+                """,
+                (
+                    bulk_type,
+                    download_uri,
+                    updated_at,
+                    source_etag,
+                    local_path,
+                    status,
+                    message,
+                    started_at,
+                ),
+            )
+            conn.commit()
+            return int(cursor.lastrowid)
+
+    def finish_sync_run(
+        self,
+        run_id: int,
+        *,
+        row_count: int,
+        status: str,
+        ended_at: str,
+        message: str | None = None,
+    ) -> None:
+        """Finalize a bulk-sync run with status, row count, and end time."""
+
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "UPDATE bulk_sync_runs SET row_count = ?, status = ?, ended_at = ?, message = ? WHERE id = ?",
+                (row_count, status, ended_at, message, run_id),
+            )
+            conn.commit()
+
+    def get_latest_completed_sync(self, bulk_type: str) -> sqlite3.Row | None:
+        """Return the most recent completed sync row for a bulk-data type."""
+
+        with connect(self.db_path) as conn:
+            cursor = conn.execute(
+                """
+                SELECT *
+                FROM bulk_sync_runs
+                WHERE bulk_type = ? AND status = 'completed'
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (bulk_type,),
+            )
+            return cursor.fetchone()
+
+    def replace_cards(
+        self,
+        cards: Iterable[dict[str, Any]],
+        faces: Iterable[dict[str, Any]],
+        images: Iterable[dict[str, Any]],
+    ) -> int:
+        """Replace all normalized card, face, image, and FTS rows in one transaction."""
+
+        with connect(self.db_path) as conn:
+            conn.execute("DELETE FROM card_faces")
+            conn.execute("DELETE FROM images")
+            conn.execute("DELETE FROM cards")
+            self._clear_fts(conn)
+            card_count = 0
+            for record in cards:
+                conn.execute(
+                    """
+                    INSERT INTO cards (
+                        scryfall_id, oracle_id, name, mana_cost, cmc, type_line, oracle_text,
+                        search_text, colors, color_identity, keywords, legalities, set_code,
+                        collector_number, rarity, layout, image_status, released_at, flavor_text,
+                        has_image, metadata_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        record["scryfall_id"],
+                        record.get("oracle_id"),
+                        record["name"],
+                        record.get("mana_cost"),
+                        record.get("cmc"),
+                        record.get("type_line"),
+                        record.get("oracle_text"),
+                        record.get("search_text", ""),
+                        json.dumps(record.get("colors") or []),
+                        json.dumps(record.get("color_identity") or []),
+                        json.dumps(record.get("keywords") or []),
+                        json.dumps(record.get("legalities") or {}),
+                        record.get("set_code"),
+                        record.get("collector_number"),
+                        record.get("rarity"),
+                        record.get("layout"),
+                        record.get("image_status"),
+                        record.get("released_at"),
+                        record.get("flavor_text"),
+                        int(bool(record.get("has_image"))),
+                        json.dumps(record.get("metadata") or {}),
+                    ),
+                )
+                card_count += 1
+            for face in faces:
+                conn.execute(
+                    """
+                    INSERT INTO card_faces (
+                        card_id, face_index, name, mana_cost, type_line, oracle_text,
+                        flavor_text, image_status, image_uris, metadata_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        face["card_id"],
+                        face["face_index"],
+                        face.get("name"),
+                        face.get("mana_cost"),
+                        face.get("type_line"),
+                        face.get("oracle_text"),
+                        face.get("flavor_text"),
+                        face.get("image_status"),
+                        json.dumps(face.get("image_uris") or {}),
+                        json.dumps(face.get("metadata") or {}),
+                    ),
+                )
+            for image in images:
+                conn.execute(
+                    """
+                    INSERT INTO images (
+                        image_id, card_id, face_index, image_version, remote_url,
+                        local_path, status, downloaded_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        image["image_id"],
+                        image["card_id"],
+                        image.get("face_index"),
+                        image["image_version"],
+                        image.get("remote_url"),
+                        image.get("local_path"),
+                        image["status"],
+                        image.get("downloaded_at"),
+                    ),
+                )
+            self._rebuild_fts(conn)
+            conn.commit()
+            return card_count
+
+    def _clear_fts(self, conn: sqlite3.Connection) -> None:
+        conn.execute("INSERT INTO cards_fts(cards_fts) VALUES('delete-all')")
+
+    def _rebuild_fts(self, conn: sqlite3.Connection) -> None:
+        self._clear_fts(conn)
+        conn.execute("""
+            INSERT INTO cards_fts(rowid, name, oracle_text, type_line, search_text)
+            SELECT rowid, name, COALESCE(oracle_text, ''), COALESCE(type_line, ''), COALESCE(search_text, '')
+            FROM cards
+            """)
+
+    def fetch_card_by_id(self, card_id: str) -> CardRecord | None:
+        """Return one card by Scryfall card ID, or ``None`` if missing."""
+
+        with connect(self.db_path) as conn:
+            row = conn.execute("SELECT * FROM cards WHERE scryfall_id = ?", (card_id,)).fetchone()
+            return row_to_card(row) if row else None
+
+    def fetch_earliest_printing_by_oracle_id(self, oracle_id: str) -> CardRecord | None:
+        """Return the earliest printing known for a shared Oracle card identity."""
+
+        with connect(self.db_path) as conn:
+            row = conn.execute(
+                """
+                SELECT *
+                FROM cards
+                WHERE oracle_id = ?
+                ORDER BY released_at ASC, name ASC, scryfall_id ASC
+                LIMIT 1
+                """,
+                (oracle_id,),
+            ).fetchone()
+            return row_to_card(row) if row else None
+
+    def fetch_card_by_name(self, name: str) -> CardRecord | None:
+        """Return the earliest exact name match, case-insensitively."""
+
+        with connect(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT * FROM cards WHERE lower(name) = lower(?) ORDER BY released_at ASC LIMIT 1",
+                (name,),
+            ).fetchone()
+            return row_to_card(row) if row else None
+
+    def fetch_all_names(self) -> list[str]:
+        """Return every stored card name sorted alphabetically."""
+
+        with connect(self.db_path) as conn:
+            rows = conn.execute("SELECT name FROM cards ORDER BY name").fetchall()
+            return [row[0] for row in rows]
+
+    def search_name_like(self, query: str, limit: int = 10) -> list[CardRecord]:
+        """Return partial name matches ordered by release date and name."""
+
+        pattern = f"%{query}%"
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT * FROM cards WHERE name LIKE ? COLLATE NOCASE ORDER BY name LIMIT ?",
+                (pattern, limit),
+            ).fetchall()
+            return [row_to_card(row) for row in rows]
+
+    def search_fts(
+        self, query: str, limit: int = 10, filters: dict[str, Any] | None = None
+    ) -> list[tuple[CardRecord, float]]:
+        """Run an FTS5 lexical query and return cards with normalized scores."""
+
+        where_clause, params = build_filter_sql(filters)
+        sql = f"""
+            SELECT cards.*, bm25(cards_fts) AS rank
+            FROM cards_fts
+            JOIN cards ON cards.rowid = cards_fts.rowid
+            WHERE cards_fts MATCH ? {where_clause}
+            ORDER BY rank
+            LIMIT ?
+        """
+        with connect(self.db_path) as conn:
+            rows = conn.execute(sql, [query, *params, limit]).fetchall()
+            return [(row_to_card(row), lexical_score(row["rank"])) for row in rows]
+
+    def filter_cards(
+        self, filters: dict[str, Any] | None = None, limit: int = 100
+    ) -> list[CardRecord]:
+        """Return cards that satisfy the provided structured SQLite filters."""
+
+        where_clause, params = build_filter_sql(filters)
+        sql = f"SELECT * FROM cards WHERE 1=1 {where_clause} ORDER BY name LIMIT ?"
+        with connect(self.db_path) as conn:
+            rows = conn.execute(sql, [*params, limit]).fetchall()
+            return [row_to_card(row) for row in rows]
+
+    def filter_card_ids(
+        self, filters: dict[str, Any] | None = None, limit: int | None = None
+    ) -> set[str]:
+        """Return the IDs of cards that satisfy the provided structured filters."""
+
+        where_clause, params = build_filter_sql(filters)
+        sql = f"SELECT scryfall_id FROM cards WHERE 1=1 {where_clause}"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params = [*params, limit]
+        with connect(self.db_path) as conn:
+            rows = conn.execute(sql, params).fetchall()
+            return {row[0] for row in rows}
+
+    def fetch_cards_for_embedding(self) -> list[dict[str, Any]]:
+        """Return normalized card records formatted for semantic indexing."""
+
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT scryfall_id, name, type_line, oracle_text, keywords, flavor_text, search_text, colors, color_identity, rarity, set_code, has_image FROM cards ORDER BY name"
+            ).fetchall()
+        records: list[dict[str, Any]] = []
+        for row in rows:
+            records.append(
+                {
+                    "scryfall_id": row["scryfall_id"],
+                    "name": row["name"],
+                    "type_line": row["type_line"],
+                    "oracle_text": row["oracle_text"],
+                    "keywords": coerce_json_list(row["keywords"]),
+                    "flavor_text": row["flavor_text"],
+                    "search_text": row["search_text"],
+                    "colors": coerce_json_list(row["colors"]),
+                    "color_identity": coerce_json_list(row["color_identity"]),
+                    "rarity": row["rarity"],
+                    "set_code": row["set_code"],
+                    "has_image": bool(row["has_image"]),
+                }
+            )
+        return records
+
+    def fetch_images_to_cache(
+        self, *, image_version: str, only_missing: bool, limit: int | None = None
+    ) -> list[sqlite3.Row]:
+        """Return image rows that are eligible for local caching."""
+
+        sql = "SELECT * FROM images WHERE image_version = ?"
+        params: list[Any] = [image_version]
+        if only_missing:
+            sql += " AND (local_path IS NULL OR status != 'downloaded')"
+        sql += " ORDER BY card_id, face_index"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+        with connect(self.db_path) as conn:
+            return conn.execute(sql, params).fetchall()
+
+    def mark_image_downloaded(
+        self, image_id: str, *, local_path: str, status: str, downloaded_at: str
+    ) -> None:
+        """Persist the local path and timestamp for a downloaded image."""
+
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "UPDATE images SET local_path = ?, status = ?, downloaded_at = ? WHERE image_id = ?",
+                (local_path, status, downloaded_at, image_id),
+            )
+            conn.commit()
+
+    def mark_image_failed(self, image_id: str, *, status: str) -> None:
+        """Mark an image row as failed or unavailable for download."""
+
+        with connect(self.db_path) as conn:
+            conn.execute("UPDATE images SET status = ? WHERE image_id = ?", (status, image_id))
+            conn.commit()
+
+    def upsert_tags(self, tag_type: str, tag_rows: Iterable[tuple[str, str, str]]) -> int:
+        """Insert or replace art or oracle tag rows for existing cards."""
+
+        table = "art_tags" if tag_type == "art" else "oracle_tags"
+        inserted = 0
+        with connect(self.db_path) as conn:
+            for card_id, tag, source in tag_rows:
+                conn.execute(
+                    f"INSERT OR REPLACE INTO {table} (card_id, tag, source) VALUES (?, ?, ?)",
+                    (card_id, tag.lower(), source),
+                )
+                inserted += 1
+            conn.commit()
+        return inserted
+
+    def fetch_cards_by_tag(self, tag_type: str, tag: str, limit: int = 20) -> list[CardRecord]:
+        """Return cards whose stored tags match the requested value."""
+
+        table = "art_tags" if tag_type == "art" else "oracle_tags"
+        sql = f"""
+            SELECT cards.*
+            FROM {table}
+            JOIN cards ON cards.scryfall_id = {table}.card_id
+            WHERE {table}.tag = ?
+            ORDER BY cards.name
+            LIMIT ?
+        """
+        with connect(self.db_path) as conn:
+            rows = conn.execute(sql, (tag.lower(), limit)).fetchall()
+            return [row_to_card(row) for row in rows]
+
+
+def lexical_score(rank: float | None) -> float:
+    """Convert SQLite BM25 ranks into a bounded higher-is-better score."""
+
+    if rank is None:
+        return 0.0
+    safe = max(float(rank), 0.0)
+    return 1.0 / (1.0 + safe)
+
+
+def build_filter_sql(filters: dict[str, Any] | None) -> tuple[str, list[Any]]:
+    """Translate structured filter arguments into a SQL WHERE clause."""
+
+    if not filters:
+        return "", []
+    clauses: list[str] = []
+    params: list[Any] = []
+
+    if colors := filters.get("colors"):
+        for color in colors:
+            clauses.append("AND colors LIKE ?")
+            params.append(f'%"{color}"%')
+
+    if color_identity := filters.get("color_identity"):
+        for color in color_identity:
+            clauses.append("AND color_identity LIKE ?")
+            params.append(f'%"{color}"%')
+
+    if filters.get("cmc_min") is not None:
+        clauses.append("AND cmc >= ?")
+        params.append(filters["cmc_min"])
+    if filters.get("cmc_max") is not None:
+        clauses.append("AND cmc <= ?")
+        params.append(filters["cmc_max"])
+
+    if types := filters.get("types"):
+        for item in types:
+            clauses.append("AND type_line LIKE ? COLLATE NOCASE")
+            params.append(f"%{item}%")
+
+    if subtypes := filters.get("subtypes"):
+        for item in subtypes:
+            clauses.append("AND type_line LIKE ? COLLATE NOCASE")
+            params.append(f"%{item}%")
+
+    if rarity := filters.get("rarity"):
+        clauses.append("AND rarity = ?")
+        params.append(rarity)
+
+    if set_code := filters.get("set_code"):
+        clauses.append("AND set_code = ?")
+        params.append(set_code)
+
+    if legality_format := filters.get("legality_format"):
+        clauses.append("AND legalities LIKE ?")
+        params.append(f'%"{legality_format}": "legal"%')
+
+    if filters.get("has_image") is not None:
+        clauses.append("AND has_image = ?")
+        params.append(int(bool(filters["has_image"])))
+
+    if keywords := filters.get("keywords"):
+        for keyword in keywords:
+            clauses.append("AND keywords LIKE ? COLLATE NOCASE")
+            params.append(f"%{keyword}%")
+
+    return " " + " ".join(clauses), params
+
+
+def row_to_card(row: sqlite3.Row) -> CardRecord:
+    """Convert a SQLite row into the public ``CardRecord`` dataclass."""
+
+    return CardRecord(
+        scryfall_id=row["scryfall_id"],
+        oracle_id=row["oracle_id"],
+        name=row["name"],
+        mana_cost=row["mana_cost"],
+        cmc=row["cmc"],
+        type_line=row["type_line"],
+        oracle_text=row["oracle_text"],
+        colors=coerce_json_list(row["colors"]),
+        color_identity=coerce_json_list(row["color_identity"]),
+        keywords=coerce_json_list(row["keywords"]),
+        legalities=coerce_json_dict(row["legalities"]),
+        set_code=row["set_code"],
+        collector_number=row["collector_number"],
+        rarity=row["rarity"],
+        layout=row["layout"],
+        image_status=row["image_status"],
+        released_at=row["released_at"],
+        flavor_text=row["flavor_text"],
+        has_image=bool(row["has_image"]),
+        metadata=coerce_json_dict(row["metadata_json"]),
+    )
