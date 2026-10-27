@@ -1,0 +1,406 @@
+[
+  {
+    "id": "img-lea-001",
+    "category": "animal",
+    "query": "card with a cat in the art",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Savannah Lions"
+    ],
+    "notes": "Strong early sanity-check query for Alpha art retrieval.",
+    "prompt_variants": [
+      "lion in the art",
+      "big cat creature",
+      "cat-like beast in the art"
+    ]
+  },
+  {
+    "id": "img-lea-002",
+    "category": "animal",
+    "query": "card with a dragon in the art",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Shivan Dragon"
+    ],
+    "notes": "Tests large flying-creature concepts in a narrow classic set.",
+    "prompt_variants": [
+      "large red dragon",
+      "dragon flying in the sky"
+    ]
+  },
+  {
+    "id": "img-lea-003",
+    "category": "animal",
+    "query": "card with a bird in the art",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Birds of Paradise"
+    ],
+    "notes": "Useful for checking whether the index captures a literal animal concept.",
+    "prompt_variants": [
+      "bird creature in the art",
+      "colorful bird",
+      "winged bird flying"
+    ]
+  },
+  {
+    "id": "img-lea-004",
+    "category": "character",
+    "query": "angel with wings",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Serra Angel"
+    ],
+    "notes": "Tests iconic humanoid-fantasy imagery rather than object-only concepts.",
+    "prompt_variants": [
+      "white angel with wings",
+      "holy angel figure"
+    ]
+  },
+  {
+    "id": "img-lea-005",
+    "category": "scene",
+    "query": "lightning in the sky",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Lightning Bolt"
+    ],
+    "notes": "A literal elemental scene prompt with a very recognizable target.",
+    "prompt_variants": [
+      "bolt of lightning",
+      "lightning explosion in the sky"
+    ]
+  },
+  {
+    "id": "img-lea-006",
+    "category": "object",
+    "query": "lotus flower",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Black Lotus"
+    ],
+    "notes": "Checks whether the model aligns a symbolic object prompt to famous card art.",
+    "prompt_variants": [
+      "rare flower artifact",
+      "dark lotus flower"
+    ]
+  },
+  {
+    "id": "img-lea-007",
+    "category": "landscape",
+    "query": "forest landscape",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Forest"
+    ],
+    "notes": "Basic land art is a good controlled test for scene-level retrieval.",
+    "prompt_variants": [
+      "lush green forest",
+      "woodland landscape"
+    ]
+  },
+  {
+    "id": "img-lea-008",
+    "category": "landscape",
+    "query": "mountain landscape",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Mountain"
+    ],
+    "notes": "Checks broad scenic retrieval on another basic land.",
+    "prompt_variants": [
+      "rocky mountain landscape",
+      "red mountain landscape"
+    ]
+  },
+  {
+    "id": "img-lea-009",
+    "category": "landscape",
+    "query": "island surrounded by water",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Island"
+    ],
+    "notes": "Useful for water-heavy scenes that may otherwise drift toward blue spell art.",
+    "prompt_variants": [
+      "small island in the sea",
+      "blue ocean island"
+    ]
+  },
+  {
+    "id": "img-lea-010",
+    "category": "landscape",
+    "query": "dark swamp marshland",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Swamp"
+    ],
+    "notes": "Tests gloomy landscape retrieval.",
+    "prompt_variants": [
+      "murky swamp landscape",
+      "dark marsh at night"
+    ]
+  },
+  {
+    "id": "img-lea-011",
+    "category": "landscape",
+    "query": "open grassy plains",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Plains"
+    ],
+    "notes": "Another basic-land control prompt for qualitative comparison.",
+    "prompt_variants": [
+      "open plains landscape",
+      "sunlit grassland"
+    ]
+  },
+  {
+    "id": "img-lea-012",
+    "category": "character",
+    "query": "knight in armor",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "White Knight",
+      "Black Knight"
+    ],
+    "notes": "Ambiguous by design; either knight is a reasonable match.",
+    "prompt_variants": [
+      "armored knight with sword",
+      "dark knight in armor"
+    ]
+  },
+  {
+    "id": "img-lea-013",
+    "category": "character",
+    "query": "giant demon creature",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Lord of the Pit"
+    ],
+    "notes": "Checks large-monster / demon imagery in the narrow Alpha corpus.",
+    "prompt_variants": [
+      "huge horned demon",
+      "dark winged demon"
+    ]
+  },
+  {
+    "id": "img-lea-014",
+    "category": "character",
+    "query": "small soldier with shield",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Benalish Hero"
+    ],
+    "notes": "Tests small humanoid combatant art instead of large centerpiece art.",
+    "prompt_variants": [
+      "small armored soldier",
+      "hero with shield and spear"
+    ]
+  },
+  {
+    "id": "img-lea-015",
+    "category": "scene",
+    "query": "fiery magical explosion",
+    "set_codes": [
+      "lea"
+    ],
+    "expected_names": [
+      "Fireball"
+    ],
+    "notes": "Simple destructive spell-art concept prompt.",
+    "prompt_variants": [
+      "magical fire explosion",
+      "red fire blast"
+    ]
+  },
+  {
+    "id": "img-dom-001",
+    "category": "character",
+    "query": "angel in shining armor",
+    "set_codes": [
+      "dom"
+    ],
+    "expected_names": [
+      "Lyra Dawnbringer"
+    ],
+    "notes": "Dominaria has multiple winged figures; this prompt should still favor Lyra.",
+    "prompt_variants": [
+      "golden angel in armor",
+      "powerful angel with wings"
+    ]
+  },
+  {
+    "id": "img-dom-002",
+    "category": "character",
+    "query": "powerful wizard or mage leader",
+    "set_codes": [
+      "dom"
+    ],
+    "expected_names": [
+      "Teferi, Hero of Dominaria"
+    ],
+    "notes": "Tests planeswalker portrait retrieval from a broad conceptual prompt.",
+    "prompt_variants": [
+      "blue mage leader",
+      "legendary wizard planeswalker"
+    ]
+  },
+  {
+    "id": "img-dom-003",
+    "category": "character",
+    "query": "elf in a forest",
+    "set_codes": [
+      "dom"
+    ],
+    "expected_names": [
+      "Llanowar Elves"
+    ],
+    "notes": "Useful for a classic fantasy-race plus setting combination.",
+    "prompt_variants": [
+      "forest elf scout",
+      "green elf warrior in woods"
+    ]
+  },
+  {
+    "id": "img-dom-004",
+    "category": "object",
+    "query": "glowing amber jewel",
+    "set_codes": [
+      "dom"
+    ],
+    "expected_names": [
+      "Mox Amber"
+    ],
+    "notes": "Tests artifact-object retrieval in a narrow set.",
+    "prompt_variants": [
+      "glowing amber gem",
+      "orange magical jewel"
+    ]
+  },
+  {
+    "id": "img-dom-005",
+    "category": "object",
+    "query": "metal construct or golem face",
+    "set_codes": [
+      "dom"
+    ],
+    "expected_names": [
+      "Karn, Scion of Urza"
+    ],
+    "notes": "Tests metallic humanoid/construct imagery.",
+    "prompt_variants": [
+      "metal golem face",
+      "silver construct humanoid"
+    ]
+  },
+  {
+    "id": "img-dom-006",
+    "category": "composition",
+    "query": "group of knights or cavalry",
+    "set_codes": [
+      "dom"
+    ],
+    "expected_names": [
+      "History of Benalia"
+    ],
+    "notes": "Saga art should appear for multi-character martial scenes.",
+    "prompt_variants": [
+      "knights charging together",
+      "group of cavalry soldiers"
+    ]
+  },
+  {
+    "id": "img-dom-007",
+    "category": "character",
+    "query": "angel protecting the battlefield",
+    "set_codes": [
+      "dom"
+    ],
+    "expected_names": [
+      "Shalai, Voice of Plenty",
+      "Lyra Dawnbringer"
+    ],
+    "notes": "Intentionally overlaps two Dominaria angels to inspect ambiguity.",
+    "prompt_variants": [
+      "protective angel on battlefield",
+      "angel guarding allies"
+    ]
+  },
+  {
+    "id": "img-dom-008",
+    "category": "character",
+    "query": "goblin warrior with blades",
+    "set_codes": [
+      "dom"
+    ],
+    "expected_names": [
+      "Goblin Chainwhirler"
+    ],
+    "notes": "Checks red aggressive creature art.",
+    "prompt_variants": [
+      "goblin fighter with blades",
+      "red goblin warrior"
+    ]
+  },
+  {
+    "id": "img-dom-009",
+    "category": "character",
+    "query": "giant ancient tree creature",
+    "set_codes": [
+      "dom"
+    ],
+    "expected_names": [
+      "Multani, Yavimaya's Avatar"
+    ],
+    "notes": "Tests whether the image model can retrieve elemental/treefolk-like art.",
+    "prompt_variants": [
+      "ancient tree giant",
+      "massive elemental tree creature"
+    ]
+  },
+  {
+    "id": "img-dom-010",
+    "category": "scene",
+    "query": "golden magical sunrise over a city",
+    "set_codes": [
+      "dom"
+    ],
+    "expected_names": [
+      "Teferi, Hero of Dominaria"
+    ],
+    "notes": "A harder scene prompt that is still anchored to an iconic card image.",
+    "prompt_variants": [
+      "golden sunrise over city",
+      "magical dawn skyline"
+    ]
+  }
+]
