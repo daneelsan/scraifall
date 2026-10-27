@@ -15,8 +15,10 @@ class CliTests(unittest.TestCase):
         self.assertFalse(args.semantic)
         self.assertFalse(args.rebuild_semantic)
         self.assertFalse(args.cache_images)
+        self.assertFalse(args.image_corpus)
         self.assertEqual(args.image_version, "normal")
         self.assertEqual(args.image_limit, 50)
+        self.assertIsNone(args.image_sets)
         self.assertFalse(args.quiet)
 
     def test_main_minimal_setup(self):
@@ -78,6 +80,78 @@ class CliTests(unittest.TestCase):
         image_mock.assert_called_once_with(
             image_version="art_crop",
             limit=10,
+            only_missing=True,
+            verbose=True,
+            set_codes=[],
+        )
+
+    def test_main_with_scoped_image_cache(self):
+        with (
+            patch("mtg_card_intel.cli.sync_bulk_data") as sync_mock,
+            patch("mtg_card_intel.cli.cache_images") as image_mock,
+        ):
+            sync_mock.return_value = SyncReport(
+                bulk_type="default_cards",
+                status="completed",
+                row_count=123,
+                downloaded=False,
+                rebuilt_database=True,
+            )
+            image_mock.return_value = ImageCacheReport(
+                requested=10,
+                downloaded=4,
+                skipped=6,
+                failed=0,
+                image_version="normal",
+            )
+
+            result = main(
+                ["--cache-images", "--image-version", "normal", "--image-sets", "LEA,LEB"]
+            )
+
+        self.assertEqual(result, 0)
+        image_mock.assert_called_once_with(
+            image_version="normal",
+            limit=50,
+            only_missing=True,
+            verbose=True,
+            set_codes=["lea", "leb"],
+        )
+
+    def test_main_with_image_corpus(self):
+        with (
+            patch("mtg_card_intel.cli.sync_bulk_data") as sync_mock,
+            patch("mtg_card_intel.cli.cache_image_corpus") as corpus_mock,
+        ):
+            sync_mock.return_value = SyncReport(
+                bulk_type="default_cards",
+                status="completed",
+                row_count=123,
+                downloaded=False,
+                rebuilt_database=True,
+            )
+            corpus_mock.return_value = {
+                "normal": ImageCacheReport(
+                    requested=3,
+                    downloaded=3,
+                    skipped=0,
+                    failed=0,
+                    image_version="normal",
+                ),
+                "art_crop": ImageCacheReport(
+                    requested=3,
+                    downloaded=2,
+                    skipped=1,
+                    failed=0,
+                    image_version="art_crop",
+                ),
+            }
+
+            result = main(["--image-corpus", "--image-sets", "LEA,LEB"])
+
+        self.assertEqual(result, 0)
+        corpus_mock.assert_called_once_with(
+            set_codes=["lea", "leb"],
             only_missing=True,
             verbose=True,
         )

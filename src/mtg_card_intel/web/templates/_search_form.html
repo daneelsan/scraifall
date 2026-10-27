@@ -10,6 +10,28 @@
     <button type="submit">Search</button>
   </div>
 
+  <label class="field-group">
+    <span>Oracle text</span>
+    <input
+      id="oracle"
+      name="oracle"
+      type="search"
+      placeholder="Or search by Oracle text — e.g. destroy target creature"
+      value="{{ controls.oracle }}"
+    />
+  </label>
+
+  <label class="field-group">
+    <span>Sets</span>
+    <input
+      id="set_codes"
+      name="set_codes"
+      type="search"
+      placeholder="Optional set filter — e.g. LEA,LEB"
+      value="{{ controls.set_codes_input }}"
+    />
+  </label>
+
   <fieldset class="control-group">
     <legend>Playground controls</legend>
 
@@ -21,7 +43,7 @@
 
       <label class="toggle-field">
         <input type="checkbox" name="fuzzy_name" value="1" {% if controls.fuzzy_name %}checked{% endif %} />
-        <span>Use fuzzy fallback for typos</span>
+        <span>Use fuzzy fallback for name typos</span>
       </label>
 
       <label class="toggle-field">

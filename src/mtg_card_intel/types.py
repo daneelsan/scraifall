@@ -37,6 +37,15 @@ class ImageCacheReport:
 
 
 @dataclass(slots=True)
+class ImageCacheSummary:
+    """Coverage summary for the locally cached image corpus."""
+
+    set_codes: list[str] = field(default_factory=list)
+    total_cards: int = 0
+    cached_cards_by_version: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
 class IndexReport:
     """Summary of a semantic indexing run."""
 

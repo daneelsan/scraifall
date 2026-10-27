@@ -1,0 +1,26 @@
+<div class="panel-header">
+  <h2>Image corpus status</h2>
+  <span class="muted">Offline image workflow</span>
+</div>
+<p class="section-intro">
+  Card images render only when they are already cached locally. Build a scoped image corpus
+  with <code>cache_image_corpus(set_codes=[...])</code> or the setup CLI.
+</p>
+<dl class="meta-list compact-list">
+  <div>
+    <dt>Cards in current image corpus</dt>
+    <dd>{{ image_cache_summary.total_cards }}</dd>
+  </div>
+  <div>
+    <dt>Cached normal images</dt>
+    <dd>{{ image_cache_summary.cached_cards_by_version.get("normal", 0) }}</dd>
+  </div>
+  <div>
+    <dt>Cached art crops</dt>
+    <dd>{{ image_cache_summary.cached_cards_by_version.get("art_crop", 0) }}</dd>
+  </div>
+</dl>
+<p class="help-text corpus-note">
+  Recommended workflow: choose one or more sets, cache <code>normal</code> and
+  <code>art_crop</code>, then use the web UI as a read-only viewer over that local image corpus.
+</p>

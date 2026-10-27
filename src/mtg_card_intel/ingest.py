@@ -8,13 +8,14 @@ import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Iterable
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from .config import Settings, get_settings
 from .index_state import mark_text_index_stale
 from .normalize import build_search_text
 from .storage import SQLiteStore
-from .types import ImageCacheReport, SyncReport
+from .types import ImageCacheReport, ImageCacheSummary, SyncReport
 
 
 def utcnow_iso() -> str:
@@ -26,6 +27,17 @@ def utcnow_iso() -> str:
 def _log(verbose: bool, message: str) -> None:
     if verbose:
         print(f"[mtg-card-intel] {message}")
+
+
+def _normalize_set_codes(set_codes: Iterable[str] | None) -> list[str]:
+    """Return normalized lowercase set codes with empty values removed."""
+
+    normalized: list[str] = []
+    for set_code in set_codes or []:
+        cleaned = str(set_code).strip().lower()
+        if cleaned and cleaned not in normalized:
+            normalized.append(cleaned)
+    return normalized
 
 
 def _try_fetch_bulk_manifest(settings: Settings, *, verbose: bool) -> dict[str, Any] | None:
@@ -462,37 +474,64 @@ def _download_binary(url: str, destination: Path, settings: Settings) -> None:
         shutil.copyfileobj(response, handle)
 
 
-def cache_images(
-    image_version: str = "art_crop",
-    limit: int | None = None,
-    only_missing: bool = True,
-    verbose: bool = True,
-    settings: Settings | None = None,
+def _clean_cached_image_path(local_path: str | Path) -> Path:
+    """Return a filesystem-safe cached image path without URL query fragments."""
+
+    path = Path(local_path)
+    if "?" not in path.name:
+        return path
+    return path.with_name(path.name.split("?", 1)[0])
+
+
+def _target_image_path(settings: Settings, row: Any, remote_url: str) -> Path:
+    """Build the local cache path for one image row using the URL path suffix only."""
+
+    parsed_path = urlsplit(remote_url).path
+    suffix = Path(parsed_path).suffix or ".jpg"
+    return settings.images_dir / row["card_id"] / f"{row['image_id'].replace(':', '_')}{suffix}"
+
+
+def _repair_legacy_cached_image(row: Any) -> str | None:
+    """Rename legacy cached files whose names accidentally included query strings."""
+
+    local_path = row["local_path"]
+    if not local_path:
+        return None
+    legacy_path = Path(local_path)
+    clean_path = _clean_cached_image_path(legacy_path)
+    if legacy_path == clean_path:
+        return str(clean_path)
+    if legacy_path.exists() and not clean_path.exists():
+        clean_path.parent.mkdir(parents=True, exist_ok=True)
+        legacy_path.rename(clean_path)
+    if clean_path.exists():
+        return str(clean_path)
+    return str(clean_path)
+
+
+def _cache_images_impl(
+    store: SQLiteStore,
+    *,
+    image_version: str,
+    limit: int | None,
+    only_missing: bool,
+    verbose: bool,
+    settings: Settings,
+    set_codes: list[str] | None,
 ) -> ImageCacheReport:
-    """Download referenced card images into the local on-disk cache.
+    """Download one image variant into the local cache and return its summary."""
 
-    Args:
-        image_version: Scryfall image variant to cache.
-        limit: Maximum number of image rows to process in this run.
-        only_missing: Whether to skip files that already exist locally.
-        verbose: Whether to print progress messages.
-        settings: Optional runtime settings override.
-
-    Returns:
-        An ``ImageCacheReport`` summarizing the cache run.
-    """
-
-    settings = settings or get_settings()
-    settings.ensure_directories()
-    store = SQLiteStore(settings.database_path)
-    store.initialize()
     rows = store.fetch_images_to_cache(
-        image_version=image_version, only_missing=only_missing, limit=limit
+        image_version=image_version,
+        only_missing=only_missing,
+        limit=limit,
+        set_codes=set_codes,
     )
 
+    scope_suffix = f" for sets={','.join(set_codes)}" if set_codes else ""
     _log(
         verbose,
-        f"Caching image_version={image_version!r} for {len(rows)} image records...",
+        f"Caching image_version={image_version!r} for {len(rows)} image records{scope_suffix}...",
     )
 
     downloaded = 0
@@ -510,10 +549,11 @@ def cache_images(
                     f"Processed {index}/{total} images: downloaded={downloaded}, skipped={skipped}, failed={failed}",
                 )
             continue
-        suffix = Path(remote_url).suffix or ".jpg"
-        local_path = (
-            settings.images_dir / row["card_id"] / f"{row['image_id'].replace(':', '_')}{suffix}"
-        )
+        existing_local_path = _repair_legacy_cached_image(row)
+        local_path = _target_image_path(settings, row, remote_url)
+        if existing_local_path and Path(existing_local_path).exists() and not local_path.exists():
+            local_path.parent.mkdir(parents=True, exist_ok=True)
+            Path(existing_local_path).rename(local_path)
         if only_missing and local_path.exists():
             store.mark_image_downloaded(
                 row["image_id"],
@@ -558,4 +598,174 @@ def cache_images(
         skipped=skipped,
         failed=failed,
         image_version=image_version,
+    )
+
+
+def cache_images(
+    image_version: str = "art_crop",
+    limit: int | None = None,
+    only_missing: bool = True,
+    verbose: bool = True,
+    set_codes: Iterable[str] | None = None,
+    settings: Settings | None = None,
+) -> ImageCacheReport:
+    """Download referenced card images into the local on-disk cache.
+
+    Args:
+        image_version: Scryfall image variant to cache.
+        limit: Maximum number of image rows to process in this run.
+        only_missing: Whether to skip files that already exist locally.
+        verbose: Whether to print progress messages.
+        set_codes: Optional set-code subset for the image corpus workflow.
+        settings: Optional runtime settings override.
+
+    Returns:
+        An ``ImageCacheReport`` summarizing the cache run.
+    """
+
+    settings = settings or get_settings()
+    settings.ensure_directories()
+    if image_version not in settings.stored_image_versions:
+        raise ValueError(f"Unsupported image_version={image_version!r}")
+    store = SQLiteStore(settings.database_path)
+    store.initialize()
+    normalized_set_codes = _normalize_set_codes(set_codes)
+    run_id = store.start_image_cache_run(
+        image_versions=[image_version],
+        set_scope=normalized_set_codes,
+        only_missing=only_missing,
+        started_at=utcnow_iso(),
+    )
+    try:
+        report = _cache_images_impl(
+            store,
+            image_version=image_version,
+            limit=limit,
+            only_missing=only_missing,
+            verbose=verbose,
+            settings=settings,
+            set_codes=normalized_set_codes,
+        )
+        store.finish_image_cache_run(
+            run_id,
+            requested_count=report.requested,
+            downloaded_count=report.downloaded,
+            skipped_count=report.skipped,
+            failed_count=report.failed,
+            status="completed",
+            ended_at=utcnow_iso(),
+            message=None,
+        )
+        return report
+    except Exception as exc:
+        store.finish_image_cache_run(
+            run_id,
+            requested_count=0,
+            downloaded_count=0,
+            skipped_count=0,
+            failed_count=0,
+            status="failed",
+            ended_at=utcnow_iso(),
+            message=str(exc),
+        )
+        raise
+
+
+def cache_image_corpus(
+    set_codes: Iterable[str],
+    image_versions: tuple[str, ...] = ("normal", "art_crop"),
+    only_missing: bool = True,
+    verbose: bool = True,
+    settings: Settings | None = None,
+) -> dict[str, ImageCacheReport]:
+    """Build a persistent image corpus for the selected sets and image versions."""
+
+    settings = settings or get_settings()
+    settings.ensure_directories()
+    normalized_set_codes = _normalize_set_codes(set_codes)
+    if not normalized_set_codes:
+        raise ValueError("cache_image_corpus() requires at least one set code")
+    unsupported_versions = [
+        image_version
+        for image_version in image_versions
+        if image_version not in settings.stored_image_versions
+    ]
+    if unsupported_versions:
+        raise ValueError(f"Unsupported image versions: {unsupported_versions}")
+
+    store = SQLiteStore(settings.database_path)
+    store.initialize()
+    run_id = store.start_image_cache_run(
+        image_versions=list(image_versions),
+        set_scope=normalized_set_codes,
+        only_missing=only_missing,
+        started_at=utcnow_iso(),
+    )
+
+    _log(
+        verbose,
+        f"Building image corpus for sets={','.join(normalized_set_codes)} and versions={','.join(image_versions)}...",
+    )
+
+    try:
+        reports: dict[str, ImageCacheReport] = {}
+        requested_total = 0
+        downloaded_total = 0
+        skipped_total = 0
+        failed_total = 0
+        for image_version in image_versions:
+            report = _cache_images_impl(
+                store,
+                image_version=image_version,
+                limit=None,
+                only_missing=only_missing,
+                verbose=verbose,
+                settings=settings,
+                set_codes=normalized_set_codes,
+            )
+            reports[image_version] = report
+            requested_total += report.requested
+            downloaded_total += report.downloaded
+            skipped_total += report.skipped
+            failed_total += report.failed
+
+        store.finish_image_cache_run(
+            run_id,
+            requested_count=requested_total,
+            downloaded_count=downloaded_total,
+            skipped_count=skipped_total,
+            failed_count=failed_total,
+            status="completed",
+            ended_at=utcnow_iso(),
+            message=None,
+        )
+        return reports
+    except Exception as exc:
+        store.finish_image_cache_run(
+            run_id,
+            requested_count=0,
+            downloaded_count=0,
+            skipped_count=0,
+            failed_count=0,
+            status="failed",
+            ended_at=utcnow_iso(),
+            message=str(exc),
+        )
+        raise
+
+
+def get_image_cache_summary(
+    set_codes: Iterable[str] | None = None,
+    settings: Settings | None = None,
+) -> ImageCacheSummary:
+    """Return image-corpus coverage counts for all cards or a set-scoped subset."""
+
+    settings = settings or get_settings()
+    store = SQLiteStore(settings.database_path)
+    store.initialize()
+    payload = store.fetch_image_cache_summary(set_codes=_normalize_set_codes(set_codes))
+    return ImageCacheSummary(
+        set_codes=payload["set_codes"],
+        total_cards=payload["total_cards"],
+        cached_cards_by_version=payload["cached_cards_by_version"],
     )

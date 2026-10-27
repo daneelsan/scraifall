@@ -119,9 +119,11 @@ def _result_group_key(card: CardRecord) -> str:
     return card.oracle_id or card.scryfall_id
 
 
-def _representative_card(store: SQLiteStore, card: CardRecord) -> CardRecord:
+def _representative_card(
+    store: SQLiteStore, card: CardRecord, filters: dict[str, Any] | None = None
+) -> CardRecord:
     if card.oracle_id:
-        representative = store.fetch_earliest_printing_by_oracle_id(card.oracle_id)
+        representative = store.fetch_earliest_printing_by_oracle_id(card.oracle_id, filters=filters)
         if representative is not None:
             return representative
     return card
@@ -132,6 +134,7 @@ def _dedupe_matches(
     matches: list[CardMatch],
     *,
     top_k: int,
+    filters: dict[str, Any] | None = None,
     prefer_higher_score: bool = True,
 ) -> list[CardMatch]:
     grouped: dict[str, CardMatch] = {}
@@ -140,7 +143,7 @@ def _dedupe_matches(
         current = grouped.get(key)
         if current is None:
             grouped[key] = CardMatch(
-                card=_representative_card(store, match.card),
+                card=_representative_card(store, match.card, filters=filters),
                 score=match.score,
                 mode=match.mode,
                 explanation=match.explanation,
@@ -150,7 +153,7 @@ def _dedupe_matches(
         better = match.score > current.score if prefer_higher_score else match.score < current.score
         if better:
             grouped[key] = CardMatch(
-                card=_representative_card(store, match.card),
+                card=_representative_card(store, match.card, filters=filters),
                 score=match.score,
                 mode=match.mode,
                 explanation=match.explanation,
@@ -176,6 +179,7 @@ def _merge_filters(
     subtypes: list[str] | None = None,
     rarity: str | None = None,
     set_code: str | None = None,
+    set_codes: list[str] | None = None,
     legality_format: str | None = None,
     has_image: bool | None = None,
     keywords: list[str] | None = None,
@@ -194,6 +198,8 @@ def _merge_filters(
         merged["rarity"] = rarity
     if set_code is not None:
         merged["set_code"] = set_code
+    if set_codes is not None:
+        merged["set_codes"] = set_codes
     if legality_format is not None:
         merged["legality_format"] = legality_format
     if has_image is not None:
@@ -215,13 +221,18 @@ def _merge_filters(
     return merged or None
 
 
-def by_name(query: str, top_k: int = 10, settings: Settings | None = None) -> list[CardMatch]:
+def by_name(
+    query: str,
+    top_k: int = 10,
+    filters: dict[str, Any] | None = None,
+    settings: Settings | None = None,
+) -> list[CardMatch]:
     """Return lexical name matches, grouped by oracle ID when possible."""
 
     settings = settings or get_settings()
     store = SQLiteStore(settings.database_path)
     results: list[CardMatch] = []
-    exact = store.fetch_card_by_name(query)
+    exact = store.fetch_card_by_name(query, filters=filters)
     if exact:
         results.append(
             CardMatch(
@@ -231,7 +242,7 @@ def by_name(query: str, top_k: int = 10, settings: Settings | None = None) -> li
                 explanation="Exact card name match",
             )
         )
-    for index, record in enumerate(store.search_name_like(query, limit=top_k * 3)):
+    for index, record in enumerate(store.search_name_like(query, limit=top_k * 3, filters=filters)):
         if exact and record.scryfall_id == exact.scryfall_id:
             continue
         score = max(0.5, 0.95 - index * 0.05)
@@ -243,7 +254,7 @@ def by_name(query: str, top_k: int = 10, settings: Settings | None = None) -> li
                 explanation="Partial card name match",
             )
         )
-    return _dedupe_matches(store, results, top_k=top_k)
+    return _dedupe_matches(store, results, top_k=top_k, filters=filters)
 
 
 def by_filters(
@@ -262,7 +273,7 @@ def by_filters(
         )
         for card in store.filter_cards(filters, limit=top_k * 5)
     ]
-    return _dedupe_matches(store, results, top_k=top_k)
+    return _dedupe_matches(store, results, top_k=top_k, filters=filters)
 
 
 def by_oracle_text(
@@ -285,7 +296,7 @@ def by_oracle_text(
         )
         for card, score in hits
     ]
-    return _dedupe_matches(store, results, top_k=top_k)
+    return _dedupe_matches(store, results, top_k=top_k, filters=filters)
 
 
 def by_text_semantics(
@@ -359,13 +370,13 @@ def by_hybrid(
     for card, score in lexical_hits:
         key = _result_group_key(card)
         payload = merged[key]
-        representative = _representative_card(store, card)
+        representative = _representative_card(store, card, filters=filters)
         payload["card"] = representative
         payload["lexical"] = max(payload["lexical"], score)
     for match in semantic_hits:
         key = _result_group_key(match.card)
         payload = merged[key]
-        representative = _representative_card(store, match.card)
+        representative = _representative_card(store, match.card, filters=filters)
         payload["card"] = representative
         payload["semantic"] = max(payload["semantic"], match.score)
 
@@ -417,6 +428,7 @@ def find_cards(
     subtypes: list[str] | None = None,
     rarity: str | None = None,
     set_code: str | None = None,
+    set_codes: list[str] | None = None,
     legality_format: str | None = None,
     has_image: bool | None = None,
     keywords: list[str] | None = None,
@@ -442,6 +454,7 @@ def find_cards(
         subtypes=subtypes,
         rarity=rarity,
         set_code=set_code,
+        set_codes=set_codes,
         legality_format=legality_format,
         has_image=has_image,
         keywords=keywords,
@@ -456,7 +469,7 @@ def find_cards(
         raise ValueError("Provide only one of name=, oracle=, or semantic=")
 
     if name is not None:
-        return by_name(name, top_k=top_k, settings=settings)
+        return by_name(name, top_k=top_k, filters=merged_filters, settings=settings)
     if oracle is not None:
         return by_oracle_text(oracle, filters=merged_filters, top_k=top_k, settings=settings)
     if semantic is not None:

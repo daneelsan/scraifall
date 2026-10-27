@@ -303,10 +303,18 @@ class RetrievalTests(unittest.TestCase):
             top_k=5,
             settings=self.settings,
         )
+        set_filtered_matches = find_cards(
+            name="Murder",
+            set_codes=["fdn"],
+            top_k=5,
+            settings=self.settings,
+        )
         self.assertEqual(oracle_matches[0].card.name, "Murder")
         self.assertEqual(oracle_matches[0].mode, "oracle")
         self.assertEqual(semantic_matches[0].card.name, "Murder")
         self.assertEqual(filtered_matches[0].card.name, "Murder")
+        self.assertEqual(set_filtered_matches[0].card.set_code, "fdn")
+        self.assertEqual(len(set_filtered_matches), 1)
 
     def test_build_text_index_logs_progress_and_batches(self):
         fake_client = FakeClient()

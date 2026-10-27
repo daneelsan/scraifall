@@ -8,7 +8,7 @@
     <div class="panel-header">
       <div>
         <h1>Search</h1>
-        <p class="section-intro">Name search now has a dedicated results page.</p>
+        <p class="section-intro">Name and Oracle-text search now share a dedicated results page.</p>
       </div>
       <a class="text-link" href="/">Back to playground</a>
     </div>
@@ -16,20 +16,34 @@
     {% include "_search_form.html" %}
 
     <p id="search-help" class="help-text">
-      Results below come from the local SQLite-backed search workflow, with optional fuzzy fallback.
+      Results below come from the local SQLite-backed search workflow. Use the set filter to keep
+      results aligned with your cached image corpus, especially when most images are only available
+      for selected sets.
     </p>
   </section>
 
   <section class="content-grid">
-    <article class="panel full-row">
-      <div class="panel-header">
-        <h2>Query preview</h2>
-        <span class="muted">Current Python call</span>
-      </div>
-      <p class="code-preview"><code>{{ example_call }}</code></p>
-    </article>
-
     {% include "_search_results.html" %}
+
+    <details class="panel full-row collapsible-panel">
+      <summary class="collapsible-summary">
+        <span>Query preview</span>
+        <span class="muted">Current Python call</span>
+      </summary>
+      <div class="collapsible-body">
+        <p class="code-preview"><code>{{ example_call }}</code></p>
+      </div>
+    </details>
+
+    <details class="panel full-row collapsible-panel">
+      <summary class="collapsible-summary">
+        <span>Image corpus status</span>
+        <span class="muted">Offline image workflow</span>
+      </summary>
+      <div class="collapsible-body">
+        {% include "_image_corpus_status.html" %}
+      </div>
+    </details>
   </section>
 </section>
 {% endblock %}

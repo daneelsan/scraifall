@@ -95,6 +95,21 @@ CREATE TABLE IF NOT EXISTS bulk_sync_runs (
     ended_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS image_cache_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    image_versions TEXT NOT NULL,
+    set_scope TEXT,
+    only_missing INTEGER NOT NULL,
+    requested_count INTEGER DEFAULT 0,
+    downloaded_count INTEGER DEFAULT 0,
+    skipped_count INTEGER DEFAULT 0,
+    failed_count INTEGER DEFAULT 0,
+    status TEXT NOT NULL,
+    message TEXT,
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
     name,
     oracle_text,
@@ -182,6 +197,73 @@ class SQLiteStore:
             conn.execute(
                 "UPDATE bulk_sync_runs SET row_count = ?, status = ?, ended_at = ?, message = ? WHERE id = ?",
                 (row_count, status, ended_at, message, run_id),
+            )
+            conn.commit()
+
+    def start_image_cache_run(
+        self,
+        *,
+        image_versions: list[str],
+        set_scope: list[str] | None,
+        only_missing: bool,
+        started_at: str,
+        status: str = "started",
+        message: str | None = None,
+    ) -> int:
+        """Record the start of an image-cache workflow and return its run ID."""
+
+        with connect(self.db_path) as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO image_cache_runs (
+                    image_versions, set_scope, only_missing, requested_count,
+                    downloaded_count, skipped_count, failed_count, status, message, started_at
+                ) VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?, ?)
+                """,
+                (
+                    json.dumps(image_versions),
+                    json.dumps(set_scope or []),
+                    int(bool(only_missing)),
+                    status,
+                    message,
+                    started_at,
+                ),
+            )
+            conn.commit()
+            return int(cursor.lastrowid)
+
+    def finish_image_cache_run(
+        self,
+        run_id: int,
+        *,
+        requested_count: int,
+        downloaded_count: int,
+        skipped_count: int,
+        failed_count: int,
+        status: str,
+        ended_at: str,
+        message: str | None = None,
+    ) -> None:
+        """Finalize an image-cache workflow with counts and completion status."""
+
+        with connect(self.db_path) as conn:
+            conn.execute(
+                """
+                UPDATE image_cache_runs
+                SET requested_count = ?, downloaded_count = ?, skipped_count = ?,
+                    failed_count = ?, status = ?, ended_at = ?, message = ?
+                WHERE id = ?
+                """,
+                (
+                    requested_count,
+                    downloaded_count,
+                    skipped_count,
+                    failed_count,
+                    status,
+                    ended_at,
+                    message,
+                    run_id,
+                ),
             )
             conn.commit()
 
@@ -312,47 +394,60 @@ class SQLiteStore:
             row = conn.execute("SELECT * FROM cards WHERE scryfall_id = ?", (card_id,)).fetchone()
             return row_to_card(row) if row else None
 
-    def fetch_earliest_printing_by_oracle_id(self, oracle_id: str) -> CardRecord | None:
+    def fetch_earliest_printing_by_oracle_id(
+        self, oracle_id: str, filters: dict[str, Any] | None = None
+    ) -> CardRecord | None:
         """Return the earliest printing known for a shared Oracle card identity."""
 
+        where_sql, params = build_filter_sql(filters)
         with connect(self.db_path) as conn:
             row = conn.execute(
-                """
-                SELECT *
-                FROM cards
-                WHERE oracle_id = ?
-                ORDER BY released_at ASC, name ASC, scryfall_id ASC
-                LIMIT 1
-                """,
-                (oracle_id,),
+                (
+                    "SELECT * FROM cards WHERE oracle_id = ?"
+                    f"{where_sql} ORDER BY released_at ASC, name ASC, scryfall_id ASC LIMIT 1"
+                ),
+                [oracle_id, *params],
             ).fetchone()
             return row_to_card(row) if row else None
 
-    def fetch_card_by_name(self, name: str) -> CardRecord | None:
+    def fetch_card_by_name(
+        self, name: str, filters: dict[str, Any] | None = None
+    ) -> CardRecord | None:
         """Return the earliest exact name match, case-insensitively."""
 
+        where_sql, params = build_filter_sql(filters)
         with connect(self.db_path) as conn:
             row = conn.execute(
-                "SELECT * FROM cards WHERE lower(name) = lower(?) ORDER BY released_at ASC LIMIT 1",
-                (name,),
+                (
+                    "SELECT * FROM cards WHERE lower(name) = lower(?)"
+                    f"{where_sql} ORDER BY released_at ASC LIMIT 1"
+                ),
+                [name, *params],
             ).fetchone()
             return row_to_card(row) if row else None
 
-    def fetch_all_names(self) -> list[str]:
+    def fetch_all_names(self, filters: dict[str, Any] | None = None) -> list[str]:
         """Return every stored card name sorted alphabetically."""
 
+        where_sql, params = build_filter_sql(filters)
         with connect(self.db_path) as conn:
-            rows = conn.execute("SELECT name FROM cards ORDER BY name").fetchall()
+            rows = conn.execute(f"SELECT name FROM cards WHERE 1=1{where_sql} ORDER BY name", params).fetchall()
             return [row[0] for row in rows]
 
-    def search_name_like(self, query: str, limit: int = 10) -> list[CardRecord]:
+    def search_name_like(
+        self, query: str, limit: int = 10, filters: dict[str, Any] | None = None
+    ) -> list[CardRecord]:
         """Return partial name matches ordered by release date and name."""
 
         pattern = f"%{query}%"
+        where_sql, params = build_filter_sql(filters)
         with connect(self.db_path) as conn:
             rows = conn.execute(
-                "SELECT * FROM cards WHERE name LIKE ? COLLATE NOCASE ORDER BY name LIMIT ?",
-                (pattern, limit),
+                (
+                    "SELECT * FROM cards WHERE name LIKE ? COLLATE NOCASE"
+                    f"{where_sql} ORDER BY name LIMIT ?"
+                ),
+                [pattern, *params, limit],
             ).fetchall()
             return [row_to_card(row) for row in rows]
 
@@ -427,15 +522,29 @@ class SQLiteStore:
         return records
 
     def fetch_images_to_cache(
-        self, *, image_version: str, only_missing: bool, limit: int | None = None
+        self,
+        *,
+        image_version: str,
+        only_missing: bool,
+        limit: int | None = None,
+        set_codes: list[str] | None = None,
     ) -> list[sqlite3.Row]:
         """Return image rows that are eligible for local caching."""
 
-        sql = "SELECT * FROM images WHERE image_version = ?"
+        sql = """
+            SELECT images.*
+            FROM images
+            JOIN cards ON cards.scryfall_id = images.card_id
+            WHERE images.image_version = ?
+        """
         params: list[Any] = [image_version]
+        if set_codes:
+            placeholders = ", ".join("?" for _ in set_codes)
+            sql += f" AND cards.set_code IN ({placeholders})"
+            params.extend(set_codes)
         if only_missing:
-            sql += " AND (local_path IS NULL OR status != 'downloaded')"
-        sql += " ORDER BY card_id, face_index"
+            sql += " AND (images.local_path IS NULL OR images.status != 'downloaded')"
+        sql += " ORDER BY cards.set_code, images.card_id, images.face_index"
         if limit is not None:
             sql += " LIMIT ?"
             params.append(limit)
@@ -492,6 +601,95 @@ class SQLiteStore:
             rows = conn.execute(sql, (tag.lower(), limit)).fetchall()
             return [row_to_card(row) for row in rows]
 
+    def fetch_image_cache_summary(
+        self,
+        *,
+        set_codes: list[str] | None = None,
+        image_versions: tuple[str, ...] = ("normal", "art_crop"),
+    ) -> dict[str, Any]:
+        """Return coverage counts for a selected image-corpus scope."""
+
+        card_where = ""
+        card_params: list[Any] = []
+        if set_codes:
+            placeholders = ", ".join("?" for _ in set_codes)
+            card_where = f" WHERE set_code IN ({placeholders})"
+            card_params.extend(set_codes)
+
+        with connect(self.db_path) as conn:
+            total_cards = conn.execute(
+                f"SELECT COUNT(*) FROM cards{card_where}",
+                card_params,
+            ).fetchone()[0]
+
+            counts: dict[str, int] = {version: 0 for version in image_versions}
+            for version in image_versions:
+                version_sql = """
+                    SELECT COUNT(DISTINCT images.card_id)
+                    FROM images
+                    JOIN cards ON cards.scryfall_id = images.card_id
+                    WHERE images.image_version = ?
+                      AND images.status = 'downloaded'
+                      AND images.local_path IS NOT NULL
+                """
+                params = [version]
+                if set_codes:
+                    placeholders = ", ".join("?" for _ in set_codes)
+                    version_sql += f" AND cards.set_code IN ({placeholders})"
+                    params.extend(set_codes)
+                counts[version] = conn.execute(version_sql, params).fetchone()[0]
+
+        return {
+            "set_codes": list(set_codes or []),
+            "total_cards": int(total_cards),
+            "cached_cards_by_version": counts,
+        }
+
+    def fetch_preferred_image_paths(
+        self,
+        card_ids: list[str],
+        preferred_versions: tuple[str, ...] = ("normal", "art_crop"),
+    ) -> dict[str, str]:
+        """Return one preferred cached local image path for each requested card.
+
+        The method only returns rows whose image file has already been downloaded and
+        whose ``local_path`` is present in the SQLite cache table.
+        """
+
+        if not card_ids:
+            return {}
+
+        placeholders = ", ".join("?" for _ in card_ids)
+        version_case = " ".join(
+            f"WHEN image_version = ? THEN {index}"
+            for index, _ in enumerate(preferred_versions, start=1)
+        )
+        sql = f"""
+            SELECT card_id, local_path
+            FROM (
+                SELECT
+                    card_id,
+                    local_path,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY card_id
+                        ORDER BY CASE {version_case} ELSE 999 END, face_index, image_id
+                    ) AS image_rank
+                FROM images
+                WHERE card_id IN ({placeholders})
+                  AND status = 'downloaded'
+                  AND local_path IS NOT NULL
+            ) ranked
+            WHERE image_rank = 1
+        """
+        params: list[Any] = list(preferred_versions) + card_ids
+        with connect(self.db_path) as conn:
+            rows = conn.execute(sql, params).fetchall()
+            return {
+                row["card_id"]: row["local_path"]
+                for row in rows
+                if row["local_path"]
+            }
+
 
 def lexical_score(rank: float | None) -> float:
     """Convert SQLite BM25 ranks into a bounded higher-is-better score."""
@@ -541,7 +739,11 @@ def build_filter_sql(filters: dict[str, Any] | None) -> tuple[str, list[Any]]:
         clauses.append("AND rarity = ?")
         params.append(rarity)
 
-    if set_code := filters.get("set_code"):
+    if set_codes := filters.get("set_codes"):
+        placeholders = ", ".join("?" for _ in set_codes)
+        clauses.append(f"AND set_code IN ({placeholders})")
+        params.extend(set_codes)
+    elif set_code := filters.get("set_code"):
         clauses.append("AND set_code = ?")
         params.append(set_code)
 

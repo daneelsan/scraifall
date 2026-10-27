@@ -8,11 +8,11 @@
     <div class="panel-header">
       <div>
         <h1>{{ card.name }}</h1>
-        <p class="section-intro">
-          {{ card.type_line or "Card" }}
-          {% if card.set_code %} · {{ card.set_code|upper }}{% endif %}
-          {% if card.collector_number %} · #{{ card.collector_number }}{% endif %}
-        </p>
+        <div class="detail-title-meta">
+          <span class="result-type-line">{{ card.type_line or "Card" }}</span>
+          {% if card.set_code %}<span class="card-badge">{{ card.set_code|upper }}</span>{% endif %}
+          {% if card.collector_number %}<span class="result-subtitle">#{{ card.collector_number }}</span>{% endif %}
+        </div>
       </div>
       <div class="detail-actions">
         <a class="text-link" href="/search?name={{ card.name | urlencode }}">Back to search</a>
@@ -23,15 +23,27 @@
 
   <section class="content-grid detail-grid">
     <article class="panel">
-      <h2>Card</h2>
       <div class="detail-card-preview">
+        {% if card_image_url %}
+        <img class="detail-card-image" src="{{ card_image_url }}" alt="{{ card.name }}" />
+        {% else %}
         <div class="card-thumb-placeholder detail-thumb">
           {% if card.has_image %}Img{% else %}No img{% endif %}
         </div>
+        {% endif %}
         <div class="detail-copy">
-          {% if card.mana_cost %}<p><strong>Mana cost:</strong> {{ card.mana_cost }}</p>{% endif %}
-          {% if card.oracle_text %}<p><strong>Oracle text:</strong> {{ card.oracle_text }}</p>{% endif %}
-          {% if card.flavor_text %}<p><strong>Flavor text:</strong> {{ card.flavor_text }}</p>{% endif %}
+          {% if not card_image_url %}
+          <p class="image-corpus-note">
+            {% if card.has_image %}
+            This card is not cached in the local image corpus yet.
+            {% else %}
+            No image metadata is available for this card.
+            {% endif %}
+          </p>
+          {% endif %}
+          {% if card.mana_cost %}<p><strong>Mana cost:</strong> <span class="mana-pill">{{ card.mana_cost }}</span></p>{% endif %}
+          {% if card.oracle_text %}<p class="oracle-snippet"><strong>Oracle text:</strong> {{ card.oracle_text }}</p>{% endif %}
+          {% if card.flavor_text %}<p class="flavor-text"><strong>Flavor text:</strong> {{ card.flavor_text }}</p>{% endif %}
         </div>
       </div>
     </article>

@@ -5,8 +5,16 @@ from __future__ import annotations
 import argparse
 from typing import Sequence
 
-from .ingest import cache_images, sync_bulk_data
+from .ingest import cache_image_corpus, cache_images, sync_bulk_data
 from .retrieval import build_text_index, ensure_text_index
+
+
+def _parse_image_sets(raw_value: str | None) -> list[str]:
+    """Split a comma-delimited set list into normalized lowercase codes."""
+
+    if not raw_value:
+        return []
+    return [item.strip().lower() for item in raw_value.split(",") if item.strip()]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -44,6 +52,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Also cache some image files after syncing SQLite.",
     )
     parser.add_argument(
+        "--image-corpus",
+        action="store_true",
+        help="Build the scoped image corpus using both normal and art_crop variants.",
+    )
+    parser.add_argument(
         "--image-version",
         choices=["normal", "art_crop"],
         default="normal",
@@ -54,6 +67,10 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=50,
         help="Maximum number of images to cache when --cache-images is enabled.",
+    )
+    parser.add_argument(
+        "--image-sets",
+        help="Comma-delimited set codes for scoped image caching, for example LEA,LEB.",
     )
     parser.add_argument(
         "--quiet",
@@ -69,6 +86,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     verbose = not args.quiet
+    image_sets = _parse_image_sets(args.image_sets)
+
+    if args.cache_images and args.image_corpus:
+        parser.error("Choose either --cache-images or --image-corpus, not both.")
 
     print("[scraifall] Syncing local card database...")
     sync_report = sync_bulk_data(
@@ -96,15 +117,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"indexed_count={index_report.indexed_count}, rebuilt={index_report.rebuilt}"
         )
 
-    if args.cache_images:
+    if args.image_corpus:
+        if not image_sets:
+            parser.error("--image-corpus requires --image-sets")
         print(
-            f"[scraifall] Caching images: version={args.image_version}, limit={args.image_limit}..."
+            "[scraifall] Building image corpus: "
+            f"sets={','.join(image_sets)}, versions=normal,art_crop..."
+        )
+        image_reports = cache_image_corpus(
+            set_codes=image_sets,
+            only_missing=True,
+            verbose=verbose,
+        )
+        for image_version, image_report in image_reports.items():
+            print(
+                f"[scraifall] Image corpus {image_version}: downloaded={image_report.downloaded}, "
+                f"skipped={image_report.skipped}, failed={image_report.failed}"
+            )
+    elif args.cache_images:
+        print(
+            f"[scraifall] Caching images: version={args.image_version}, limit={args.image_limit}, "
+            f"sets={','.join(image_sets) if image_sets else 'all'}..."
         )
         image_report = cache_images(
             image_version=args.image_version,
             limit=args.image_limit,
             only_missing=True,
             verbose=verbose,
+            set_codes=image_sets,
         )
         print(
             f"[scraifall] Image cache complete: downloaded={image_report.downloaded}, "

@@ -28,9 +28,9 @@ ScrAIFall is a notebook-driven Magic: The Gathering card intelligence project bu
 - Syncs canonical card data from Scryfall bulk exports into local SQLite.
 - Builds an FTS5 lexical baseline for exact and text search.
 - Stores semantic embeddings in persistent ChromaDB.
-- Caches card images locally for later visual retrieval.
+- Builds a scoped local image corpus for UI rendering and later visual retrieval.
 - Exposes reusable Python functions that notebooks call.
-- Includes a Milestone-1 FastAPI + Jinja web shell for the future search UI.
+- Includes a FastAPI + Jinja web UI for local search and card inspection.
 
 By default, the ingestion pipeline only persists image metadata for the `normal` and `art_crop`
 variants. That keeps the SQLite database smaller while preserving the two most useful versions for
@@ -172,11 +172,12 @@ Notes:
 - `tests/` — unit tests using local fixtures and fakes.
 - `data/` — runtime data directory for database, caches, and benchmarks.
 
-## Web UI (Milestone 1)
+## Web UI
 
 The repository now includes a minimal server-rendered web app built with FastAPI and Jinja templates.
-It now includes a landing page, a dedicated `/search` name-query flow, a first card detail page,
-shared templates, static assets, and a health route.
+It now includes a landing page, a dedicated `/search` flow for `name` and `oracle` queries,
+set filtering for corpus-aligned browsing, a first card detail page, cached local image rendering
+when available, shared templates, static assets, and a health route.
 
 Run it locally:
 
@@ -199,8 +200,11 @@ uv run scraifall-setup-web --semantic
 # Force a full semantic-index rebuild in ChromaDB.
 uv run scraifall-setup-web --rebuild-semantic
 
-# Also cache a small batch of normal card images.
-uv run scraifall-setup-web --cache-images --image-version normal --image-limit 50
+# Build a scoped multimodal-ready image corpus for selected sets.
+uv run scraifall-setup-web --image-corpus --image-sets LEA,LEB
+
+# Or cache just one image variant for selected sets.
+uv run scraifall-setup-web --cache-images --image-version normal --image-sets LEA,LEB
 
 # Rebuild SQLite from the already-downloaded bulk file.
 uv run scraifall-setup-web --rebuild-db
@@ -217,10 +221,23 @@ Then open [http://127.0.0.1:8000](http://127.0.0.1:8000).
 Useful routes right now:
 
 - `/` — landing page and search playground
-- `/search` — dedicated name-search results page
+- `/search` — dedicated name, Oracle-text, and set-filtered results page
 - `/cards/{scryfall_id}` — first local card detail page
 - `/health` — JSON health payload
-- `/static/app.css` — milestone-1 stylesheet
+- `/static/app.css` — web stylesheet
+
+On `/search`, use the `Sets` field to constrain results to one or more set codes such as `LEA,LEB`.
+This is especially useful when the local image corpus only covers selected sets and most cards
+outside that subset would otherwise show placeholders.
+
+To display real cached card images in the web UI, build a local image corpus first:
+
+```bash
+uv run scraifall-setup-web --image-corpus --image-sets LEA,LEB
+```
+
+The UI is read-only with respect to image acquisition. It prefers cached `normal` images and falls
+back to cached `art_crop` images when available.
 
 You can also build the app object directly from Python:
 
@@ -297,14 +314,53 @@ report = sync_bulk_data(verbose=False)
 
 `sync_bulk_data(...)` updates SQLite and also records whether the semantic index should be considered stale. To guarantee a semantic rebuild immediately after sync, call `build_text_index(rebuild=True)` or use `uv run scraifall-setup-web --rebuild-semantic`.
 
+### `cache_image_corpus`
+
+Build the primary persistent image dataset for selected sets. This is the recommended image workflow
+for the web UI and future multimodal indexing.
+
+```python
+from mtg_card_intel import cache_image_corpus
+
+reports = cache_image_corpus(set_codes=["lea", "leb"], verbose=True)
+print(reports["normal"].downloaded, reports["art_crop"].downloaded)
+```
+
+Common corpus variants:
+
+```python
+# Quieter notebook cell.
+reports = cache_image_corpus(set_codes=["lea"], verbose=False)
+
+# Re-check every file instead of only downloading missing ones.
+reports = cache_image_corpus(set_codes=["lea", "leb"], only_missing=False)
+```
+
+### `get_image_cache_summary`
+
+Inspect how much of the local image corpus is currently cached for all cards or for selected sets.
+
+```python
+from mtg_card_intel import get_image_cache_summary
+
+summary = get_image_cache_summary(set_codes=["lea"])
+print(summary.total_cards, summary.cached_cards_by_version)
+```
+
 ### `cache_images`
 
-Download card image assets referenced in the local database.
+Lower-level helper that caches a single image variant, optionally for a selected set subset.
 
 ```python
 from mtg_card_intel import cache_images
 
-report = cache_images(image_version="art_crop", limit=100, only_missing=True, verbose=True)
+report = cache_images(
+    image_version="art_crop",
+    set_codes=["lea"],
+    limit=100,
+    only_missing=True,
+    verbose=True,
+)
 print(report.downloaded, report.failed)
 ```
 
@@ -315,10 +371,10 @@ Useful image-cache variants:
 report = cache_images(verbose=False)
 
 # Full card renders instead of art crops.
-report = cache_images(image_version="normal", limit=20)
+report = cache_images(image_version="normal", set_codes=["lea"], limit=20)
 
 # Re-check every matching image row, not just missing files.
-report = cache_images(image_version="art_crop", only_missing=False)
+report = cache_images(image_version="art_crop", set_codes=["lea"], only_missing=False)
 ```
 
 ### `build_text_index`
@@ -541,15 +597,6 @@ uv run jupyter execute notebooks/01_sync_bulk_data.ipynb
 # report = sync_bulk_data(verbose=False)
 ```
 
-To run all notebooks in order:
-
-```bash
-for nb in notebooks/*.ipynb; do
-  echo "Running $nb"
-  uv run jupyter execute "$nb"
-done
-```
-
 The notebooks are intentionally split by stage so contributors can debug and iterate without re-running the whole pipeline every time.
 
 To open the interactive notebook UI locally:
@@ -558,19 +605,7 @@ To open the interactive notebook UI locally:
 uv run jupyter lab
 ```
 
-### 5. Use the project in VS Code
-
-If VS Code does not automatically detect the interpreter, select it manually:
-
-- Interpreter path: `/absolute/path/to/project/.venv/bin/python`
-
-If notebook execution asks for `ipykernel` even after `uv sync`, register the kernel explicitly:
-
-```bash
-uv run python -m ipykernel install --user --name mtg-card-intel --display-name "mtg-card-intel"
-```
-
-### 6. Keep the repo clean
+### 5. Keep the repo clean
 
 Before committing, make sure generated local data is not tracked:
 
@@ -595,7 +630,7 @@ git rm -r --cached .venv data/raw data/images data/chroma
 git rm --cached data/*.sqlite3 2>/dev/null || true
 ```
 
-### 7. Suggested contribution flow
+### 6. Suggested contribution flow
 
 1. Sync the environment with `uv sync`.
 2. Make a focused change in `src/`.

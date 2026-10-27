@@ -27,6 +27,9 @@ class WebAppTests(unittest.TestCase):
         self.settings = configure_settings.__globals__["_SETTINGS"]
         self.store = SQLiteStore(self.settings.database_path)
         self.store.initialize()
+        image_path = self.settings.images_dir / "bolt" / "bolt_root_normal.jpg?1783948679"
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        image_path.write_bytes(b"fake-image")
         self.store.replace_cards(
             [
                 {
@@ -99,9 +102,55 @@ class WebAppTests(unittest.TestCase):
                     "has_image": False,
                     "metadata": {},
                 },
+                {
+                    "scryfall_id": "unsummon",
+                    "oracle_id": "o-unsummon",
+                    "name": "Unsummon",
+                    "mana_cost": "{U}",
+                    "cmc": 1,
+                    "type_line": "Instant",
+                    "oracle_text": "Return target creature to its owner's hand.",
+                    "search_text": build_search_text(
+                        {
+                            "name": "Unsummon",
+                            "type_line": "Instant",
+                            "oracle_text": "Return target creature to its owner's hand.",
+                            "keywords": [],
+                            "colors": ["U"],
+                            "color_identity": ["U"],
+                            "rarity": "common",
+                            "set": "lea",
+                            "layout": "normal",
+                        }
+                    ),
+                    "colors": ["U"],
+                    "color_identity": ["U"],
+                    "keywords": [],
+                    "legalities": {"modern": "legal", "legacy": "legal"},
+                    "set_code": "lea",
+                    "collector_number": "86",
+                    "rarity": "common",
+                    "layout": "normal",
+                    "image_status": "highres_scan",
+                    "released_at": "1993-08-05",
+                    "flavor_text": None,
+                    "has_image": True,
+                    "metadata": {},
+                },
             ],
             [],
-            [],
+            [
+                {
+                    "image_id": "bolt:root:normal",
+                    "card_id": "bolt",
+                    "face_index": None,
+                    "image_version": "normal",
+                    "remote_url": "https://img.example.test/bolt.jpg",
+                    "local_path": str(image_path),
+                    "status": "downloaded",
+                    "downloaded_at": "2026-10-26T12:00:00+00:00",
+                }
+            ],
         )
         self.client = TestClient(create_app())
 
@@ -127,8 +176,10 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("AI", text)
         self.assertIn("Fall", text)
         self.assertIn("Start with a card name", text)
-        self.assertIn("Use fuzzy fallback for typos", text)
+        self.assertIn("Use fuzzy fallback for name typos", text)
         self.assertIn("show debug explanations", text.lower())
+        self.assertIn("Image corpus status", text)
+        self.assertIn("Cards in current image corpus", text)
         self.assertIn("Relevant links", text)
         self.assertIn("Dedicated search page", text)
 
@@ -137,11 +188,59 @@ class WebAppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         text = response.text
-        self.assertIn("Name search now has a dedicated results page", text)
+        self.assertIn("Name and Oracle-text search now share a dedicated results page", text)
+        self.assertIn("Image corpus status", text)
         self.assertIn("Lightning Bolt", text)
         self.assertIn("1 shown", text)
         self.assertIn("/cards/bolt", text)
+        self.assertIn("/cached-images/bolt/bolt_root_normal.jpg", text)
         self.assertIn("find_cards(name=&#34;Lightning Bolt&#34;, top_k=3)", text)
+
+    def test_search_page_supports_set_filter(self):
+        response = self.client.get(
+            "/search",
+            params={"name": "Lightning Bolt", "set_codes": "APC", "top_k": 3},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("No matching cards found", text)
+        self.assertIn("set_codes=[&#39;apc&#39;]", text)
+
+    def test_search_page_set_filter_keeps_matching_set(self):
+        response = self.client.get(
+            "/search",
+            params={"name": "Lightning Bolt", "set_codes": "LEA", "top_k": 3},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Lightning Bolt", text)
+        self.assertIn("LEA", text)
+
+    def test_search_page_supports_oracle_query(self):
+        response = self.client.get(
+            "/search",
+            params={"oracle": "deals 3 damage to any target", "top_k": 3},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Lightning Bolt", text)
+        self.assertIn("1 shown", text)
+        self.assertIn(
+            "find_cards(oracle=&#34;deals 3 damage to any target&#34;, top_k=3)",
+            text,
+        )
+
+    def test_search_page_rejects_name_and_oracle_together(self):
+        response = self.client.get(
+            "/search",
+            params={"name": "Lightning Bolt", "oracle": "damage"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Use either card name or Oracle text", response.text)
 
     def test_fuzzy_name_checkbox_recovers_typo(self):
         response = self.client.get(
@@ -163,12 +262,21 @@ class WebAppTests(unittest.TestCase):
         self.assertNotIn("Dark Ritual", text)
         self.assertIn("No matching cards found", text)
 
+    def test_search_page_shows_image_corpus_note_for_missing_images(self):
+        response = self.client.get("/search", params={"name": "Unsummon", "top_k": 3})
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Unsummon", text)
+        self.assertIn("Image not cached in the local image corpus yet", text)
+
     def test_card_detail_page_renders_card_metadata(self):
         response = self.client.get("/cards/bolt")
 
         self.assertEqual(response.status_code, 200)
         text = response.text
         self.assertIn("Lightning Bolt", text)
+        self.assertIn("/cached-images/bolt/bolt_root_normal.jpg", text)
         self.assertIn("Oracle text:", text)
         self.assertIn("Scryfall ID", text)
         self.assertIn("Back to search", text)

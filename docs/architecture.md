@@ -472,9 +472,20 @@ The current project has two image-related pieces:
 ### Current state
 
 - image rows are generated during ingestion
-- `cache_images(...)` can download actual files to `data/images/`
-- the web app currently only uses `has_image` metadata and placeholders
+- `cache_image_corpus(...)` is the main workflow for building a persistent local image corpus
+- `cache_images(...)` remains available as a lower-level single-version helper
+- the web app renders cached local images when present and falls back to placeholders otherwise
 - by default, only the `normal` and `art_crop` image variants are persisted in SQLite metadata
+
+### Scoped image corpus
+
+The image workflow is intentionally narrower than the text corpus.
+
+- text search still runs across all synced cards
+- image caching is scoped to explicit `set_code` subsets
+- the resulting image files are meant to be kept for both UI rendering and future multimodal work
+
+This keeps the image dataset manageable while preserving a clean path toward image embeddings later.
 
 ### Why only `normal` and `art_crop`
 
@@ -490,9 +501,11 @@ That is a practical default because:
 - `art_crop` is useful for art-focused and future visual-search workflows
 - the database stays smaller than if it stored every Scryfall image variant
 
-### Future state
+### Current display behavior
 
-The likely next step is to show the actual locally cached card art on the detail page and results page when present.
+- the web UI prefers cached `normal` images
+- it falls back to cached `art_crop` images
+- if neither exists locally, the UI shows a placeholder and explains that the card is outside the local image corpus
 
 ---
 
@@ -538,7 +551,7 @@ Because it is simple, local-friendly, and lets the backend stay in Python.
 - `/`
   - landing page and search playground
 - `/search`
-  - dedicated search results page
+  - dedicated search results page with `name`, `oracle`, and `set_codes` controls
 - `/cards/{scryfall_id}`
   - card detail page
 - `/health`
@@ -591,7 +604,7 @@ Purpose:
 
 - actual results page
 - bookmarkable search URL
-- reusable route for future richer query behavior
+- reusable route for richer query behavior, including corpus-aligned set filtering
 
 This split makes the web app easier to evolve.
 
@@ -704,7 +717,7 @@ These are important for understanding the current state honestly.
 - richer Scryfall-like query parser
 - Oracle and semantic search controls in the web UI
 - rulings/combo assistant/chatbot workflow
-- richer actual card image rendering in the UI
+- richer image-corpus controls in the UI
 
 ---
 
@@ -731,11 +744,10 @@ That order goes from foundational concepts to user-facing behavior.
 
 ### Near-term web milestones
 
-1. render actual cached images when available
-2. add `oracle=` search to `/search`
-3. add `semantic=` search to `/search`
-4. add structured filters such as color and mana value
-5. optionally add HTMX for smoother interactions
+1. add `semantic=` search to `/search`
+2. add structured filters such as color and mana value
+3. make image corpus status react to the active `set_codes` filter
+4. optionally add HTMX for smoother interactions
 
 ### Longer-term product milestones
 

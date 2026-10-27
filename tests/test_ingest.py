@@ -8,7 +8,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mtg_card_intel.config import Settings, configure_settings
-from mtg_card_intel.ingest import cache_images, sync_bulk_data
+from mtg_card_intel.ingest import (
+    cache_image_corpus,
+    cache_images,
+    get_image_cache_summary,
+    sync_bulk_data,
+)
 from mtg_card_intel.storage import SQLiteStore, connect
 
 SAMPLE_CARD = {
@@ -283,6 +288,12 @@ class IngestTests(unittest.TestCase):
         ):
             sync_bulk_data()
 
+        with connect(self.settings.database_path) as conn:
+            conn.execute(
+                "UPDATE images SET remote_url = remote_url || '?1783948679' WHERE image_version = 'art_crop'"
+            )
+            conn.commit()
+
         def fake_download(url, destination, settings):
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(b"binary-image")
@@ -296,7 +307,129 @@ class IngestTests(unittest.TestCase):
             downloaded = conn.execute(
                 "SELECT COUNT(*) FROM images WHERE status = 'downloaded'"
             ).fetchone()[0]
+            local_paths = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT local_path FROM images WHERE status = 'downloaded' ORDER BY image_id LIMIT 2"
+                ).fetchall()
+            ]
+            run_count = conn.execute(
+                "SELECT COUNT(*) FROM image_cache_runs WHERE status = 'completed'"
+            ).fetchone()[0]
         self.assertEqual(downloaded, 2)
+        self.assertTrue(all("?" not in path for path in local_paths))
+        self.assertEqual(run_count, 1)
+
+    def test_cache_images_respects_set_scope(self):
+        bulk_path = self._write_bulk_file()
+        manifest = {
+            "data": [
+                {
+                    "type": "default_cards",
+                    "updated_at": "2026-10-26T00:00:00Z",
+                    "download_uri": "https://example.invalid/default_cards.jsonl.gz",
+                    "content_type": "application/gzip",
+                }
+            ]
+        }
+
+        with (
+            patch("mtg_card_intel.ingest.fetch_bulk_manifest", return_value=manifest),
+            patch("mtg_card_intel.ingest.download_bulk_file", return_value=bulk_path),
+        ):
+            sync_bulk_data()
+
+        def fake_download(url, destination, settings):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(b"binary-image")
+
+        with patch("mtg_card_intel.ingest._download_binary", side_effect=fake_download):
+            report = cache_images(image_version="normal", set_codes=["LEA"], verbose=False)
+
+        self.assertEqual(report.requested, 1)
+        self.assertEqual(report.downloaded, 1)
+        with connect(self.settings.database_path) as conn:
+            downloaded_cards = conn.execute(
+                "SELECT DISTINCT card_id FROM images WHERE status = 'downloaded'"
+            ).fetchall()
+            run_row = conn.execute(
+                "SELECT set_scope, image_versions FROM image_cache_runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        self.assertEqual([row[0] for row in downloaded_cards], ["card-1"])
+        self.assertEqual(json.loads(run_row["set_scope"]), ["lea"])
+        self.assertEqual(json.loads(run_row["image_versions"]), ["normal"])
+
+    def test_cache_image_corpus_caches_both_versions_and_records_run(self):
+        bulk_path = self._write_bulk_file()
+        manifest = {
+            "data": [
+                {
+                    "type": "default_cards",
+                    "updated_at": "2026-10-26T00:00:00Z",
+                    "download_uri": "https://example.invalid/default_cards.jsonl.gz",
+                    "content_type": "application/gzip",
+                }
+            ]
+        }
+
+        with (
+            patch("mtg_card_intel.ingest.fetch_bulk_manifest", return_value=manifest),
+            patch("mtg_card_intel.ingest.download_bulk_file", return_value=bulk_path),
+        ):
+            sync_bulk_data()
+
+        def fake_download(url, destination, settings):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(b"binary-image")
+
+        with patch("mtg_card_intel.ingest._download_binary", side_effect=fake_download):
+            reports = cache_image_corpus(set_codes=["LEA"], verbose=False)
+
+        self.assertEqual(set(reports), {"normal", "art_crop"})
+        self.assertEqual(reports["normal"].requested, 1)
+        self.assertEqual(reports["art_crop"].requested, 1)
+        with connect(self.settings.database_path) as conn:
+            run_row = conn.execute(
+                "SELECT image_versions, set_scope, requested_count, downloaded_count, status "
+                "FROM image_cache_runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        self.assertEqual(json.loads(run_row["image_versions"]), ["normal", "art_crop"])
+        self.assertEqual(json.loads(run_row["set_scope"]), ["lea"])
+        self.assertEqual(run_row["requested_count"], 2)
+        self.assertEqual(run_row["downloaded_count"], 2)
+        self.assertEqual(run_row["status"], "completed")
+
+    def test_get_image_cache_summary_reports_scoped_counts(self):
+        bulk_path = self._write_bulk_file()
+        manifest = {
+            "data": [
+                {
+                    "type": "default_cards",
+                    "updated_at": "2026-10-26T00:00:00Z",
+                    "download_uri": "https://example.invalid/default_cards.jsonl.gz",
+                    "content_type": "application/gzip",
+                }
+            ]
+        }
+
+        with (
+            patch("mtg_card_intel.ingest.fetch_bulk_manifest", return_value=manifest),
+            patch("mtg_card_intel.ingest.download_bulk_file", return_value=bulk_path),
+        ):
+            sync_bulk_data()
+
+        def fake_download(url, destination, settings):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(b"binary-image")
+
+        with patch("mtg_card_intel.ingest._download_binary", side_effect=fake_download):
+            cache_images(image_version="normal", set_codes=["LEA"], verbose=False)
+
+        summary = get_image_cache_summary(set_codes=["LEA"])
+        self.assertEqual(summary.set_codes, ["lea"])
+        self.assertEqual(summary.total_cards, 1)
+        self.assertEqual(summary.cached_cards_by_version["normal"], 1)
+        self.assertEqual(summary.cached_cards_by_version["art_crop"], 0)
 
     def test_cache_images_verbose_logs_progress(self):
         self._write_bulk_file()
