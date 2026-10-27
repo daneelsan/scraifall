@@ -1,4 +1,5 @@
 import unittest
+import json
 from unittest.mock import patch
 
 from mtg_card_intel.cli import build_parser, main
@@ -180,6 +181,30 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(result, 0)
         status_mock.assert_called_once_with(set_codes=["lea", "dom"], image_version="art_crop")
+
+    def test_status_command_json(self):
+        with (
+            patch("mtg_card_intel.cli._status_payload") as payload_mock,
+            patch("builtins.print") as print_mock,
+        ):
+            payload_mock.return_value = {
+                "database": {"exists": True, "path": "data/mtg_cards.sqlite3", "total_cards": 123},
+                "latest_sync": None,
+                "text_index": {"status": "fresh"},
+                "text_embedding_runtime": {"provider": "local"},
+                "image_corpus": {"set_scope": ["lea"], "total_cards": 10},
+                "image_index": {"status": "missing"},
+                "image_embedding_runtime": {"provider": "local_image"},
+                "project_root": "/tmp/project",
+            }
+
+            result = main(["status", "--sets", "LEA", "--json"])
+
+        self.assertEqual(result, 0)
+        payload_mock.assert_called_once_with(set_codes=["lea"], image_version="art_crop")
+        print_mock.assert_called_once()
+        rendered = print_mock.call_args.args[0]
+        self.assertEqual(json.loads(rendered)["database"]["total_cards"], 123)
 
     def test_setup_web_only_syncs(self):
         with (

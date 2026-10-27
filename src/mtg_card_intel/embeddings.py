@@ -613,3 +613,26 @@ def get_embedding_runtime_status(
         "model_loaded": False,
         "loaded_at": None,
     }
+
+
+def get_image_embedding_runtime_status(
+    provider: str | ImageEmbeddingProvider | None = "local",
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Return lightweight runtime status for the configured image provider."""
+
+    image_provider = resolve_image_provider(provider=provider, settings=settings)
+    if isinstance(image_provider, LocalImageEmbeddingProvider):
+        loaded_at = _LOCAL_IMAGE_MODEL_LOADED_AT.get(image_provider.model_name)
+        return {
+            "provider": image_provider.name,
+            "model_name": image_provider.model_name,
+            "model_loaded": loaded_at is not None,
+            "loaded_at": loaded_at,
+        }
+    return {
+        "provider": image_provider.name,
+        "model_name": getattr(image_provider, "model_name", None),
+        "model_loaded": False,
+        "loaded_at": None,
+    }

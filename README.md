@@ -172,6 +172,62 @@ Notes:
 - `tests/` — unit tests using local fixtures and fakes.
 - `data/` — runtime data directory for database, caches, and benchmarks.
 
+## Contributor quickstart
+
+Fresh clone setup:
+
+```bash
+uv venv
+source .venv/bin/activate
+uv sync --dev
+```
+
+Common first-run paths:
+
+### Local web app
+
+```bash
+uv run scraifall setup web
+uv run scraifall serve --reload
+```
+
+What this does:
+
+- installs the local SQLite card corpus
+- prepares the project for the FastAPI web UI
+- starts the app on `http://127.0.0.1:8000`
+
+### Local image concept search
+
+```bash
+uv run scraifall setup image-search --sets LEA,DOM
+uv run jupyter lab notebooks/06_evaluation.ipynb
+```
+
+What this does:
+
+- syncs the SQLite card corpus
+- caches the scoped `normal` + `art_crop` image corpus for the chosen sets
+- builds the local text-to-art image index
+- opens the notebook workflow used to evaluate image retrieval quality
+
+### Inspect current local state
+
+```bash
+uv run scraifall status
+uv run scraifall status --sets LEA,DOM
+uv run scraifall status --sets LEA,DOM --json
+```
+
+Use `status` to check whether:
+
+- the SQLite database exists
+- the text index is fresh
+- scoped image files are cached
+- the image concept index has been built for the selected sets
+
+Use `--json` when the status output needs to be consumed by notebooks or scripts.
+
 ## Web UI
 
 The repository now includes a minimal server-rendered web app built with FastAPI and Jinja templates.

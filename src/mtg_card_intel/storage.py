@@ -297,6 +297,33 @@ class SQLiteStore:
             )
             return cursor.fetchone()
 
+    def get_total_card_count(self) -> int:
+        """Return the total number of cards currently stored in SQLite."""
+
+        with connect(self.db_path) as conn:
+            row = conn.execute("SELECT COUNT(*) AS card_count FROM cards").fetchone()
+        return int(row["card_count"] or 0)
+
+    def get_latest_completed_image_cache_run(
+        self,
+        *,
+        set_scope: list[str] | None,
+    ) -> sqlite3.Row | None:
+        """Return the most recent completed image-cache run for one scope."""
+
+        with connect(self.db_path) as conn:
+            cursor = conn.execute(
+                """
+                SELECT *
+                FROM image_cache_runs
+                WHERE set_scope = ? AND status = 'completed'
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (json.dumps(set_scope or []),),
+            )
+            return cursor.fetchone()
+
     def start_image_index_run(
         self,
         *,

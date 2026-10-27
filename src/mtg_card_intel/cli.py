@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 from typing import Sequence
 
 from .config import get_settings
-from .embeddings import get_embedding_runtime_status
+from .embeddings import get_embedding_runtime_status, get_image_embedding_runtime_status
 from .index_state import read_text_index_state
 from .ingest import (
     cache_image_corpus,
@@ -107,38 +108,212 @@ def _print_image_index_status(*, image_version: str, set_codes: list[str]) -> No
     )
 
 
-def _print_status(*, set_codes: list[str], image_version: str) -> None:
-    """Print a concise overview of local database and index state."""
+def _text_index_status_payload(store: SQLiteStore) -> dict:
+    """Build a machine-readable view of the semantic text-index state."""
+
+    settings = get_settings()
+    text_runtime = get_embedding_runtime_status()
+    text_state = read_text_index_state(settings=settings)
+    latest_sync = store.get_latest_completed_sync(settings.default_bulk_type)
+
+    if text_state is None:
+        return {
+            "status": "missing",
+            "reason": "text index state file is missing",
+            "collection_name": settings.text_collection_name,
+            "provider": text_runtime["provider"],
+            "indexed_count": 0,
+            "updated_at": None,
+        }
+
+    reason = None
+    if text_state.get("status") != "fresh":
+        reason = text_state.get("reason") or f"text index state is {text_state.get('status')}"
+    elif latest_sync is not None and text_state.get("source_run_id") != int(latest_sync["id"]):
+        reason = "text index was built from an older sync run"
+    elif latest_sync is not None and text_state.get("bulk_updated_at") != latest_sync["updated_at"]:
+        reason = "text index bulk timestamp does not match the latest sync"
+
+    return {
+        "status": text_state.get("status"),
+        "reason": reason,
+        "collection_name": text_state.get("collection_name") or settings.text_collection_name,
+        "provider": text_state.get("provider") or text_runtime["provider"],
+        "indexed_count": int(text_state.get("indexed_count") or 0),
+        "updated_at": text_state.get("updated_at"),
+        "source_run_id": text_state.get("source_run_id"),
+        "bulk_updated_at": text_state.get("bulk_updated_at"),
+    }
+
+
+def _image_cache_status_payload(store: SQLiteStore, *, set_codes: list[str]) -> dict:
+    """Build a machine-readable view of scoped image-corpus coverage."""
+
+    summary = get_image_cache_summary(set_codes=set_codes)
+    latest_run = store.get_latest_completed_image_cache_run(set_scope=set_codes)
+    payload = {
+        "set_scope": summary.set_codes or set_codes,
+        "total_cards": summary.total_cards,
+        "cached_cards_by_version": summary.cached_cards_by_version,
+        "latest_run": None,
+    }
+    if latest_run is not None:
+        payload["latest_run"] = {
+            "id": int(latest_run["id"]),
+            "image_versions": json.loads(latest_run["image_versions"]),
+            "set_scope": json.loads(latest_run["set_scope"]),
+            "requested_count": int(latest_run["requested_count"] or 0),
+            "downloaded_count": int(latest_run["downloaded_count"] or 0),
+            "skipped_count": int(latest_run["skipped_count"] or 0),
+            "failed_count": int(latest_run["failed_count"] or 0),
+            "started_at": latest_run["started_at"],
+            "ended_at": latest_run["ended_at"],
+            "status": latest_run["status"],
+            "message": latest_run["message"],
+        }
+    return payload
+
+
+def _image_index_status_payload(store: SQLiteStore, *, image_version: str, set_codes: list[str]) -> dict:
+    """Build a machine-readable view of the scoped image-index state."""
+
+    settings = get_settings()
+    runtime = get_image_embedding_runtime_status(settings=settings)
+    latest_run = store.get_latest_completed_image_index_run(
+        model_name=settings.local_image_embedding_model,
+        image_version=image_version,
+        set_scope=set_codes,
+    )
+    source_stats = store.fetch_image_embedding_source_stats(
+        image_version=image_version,
+        set_codes=set_codes,
+    )
+
+    if latest_run is None:
+        return {
+            "status": "missing",
+            "reason": "image index has not been built yet",
+            "collection_name": settings.art_collection_name,
+            "provider": runtime["provider"],
+            "model_name": runtime["model_name"],
+            "image_version": image_version,
+            "indexed_count": 0,
+            "cached_source_images": source_stats["cached_count"],
+            "updated_at": None,
+            "set_scope": set_codes,
+        }
+
+    reason = None
+    if int(latest_run["indexed_count"] or 0) != source_stats["cached_count"]:
+        reason = "cached image count changed"
+    elif (
+        source_stats["latest_downloaded_at"]
+        and latest_run["ended_at"]
+        and source_stats["latest_downloaded_at"] > latest_run["ended_at"]
+    ):
+        reason = "image corpus was updated after the last image-index run"
+
+    return {
+        "status": "fresh" if reason is None else "stale",
+        "reason": reason,
+        "collection_name": settings.art_collection_name,
+        "provider": runtime["provider"],
+        "model_name": runtime["model_name"],
+        "image_version": image_version,
+        "indexed_count": int(latest_run["indexed_count"] or 0),
+        "cached_source_images": source_stats["cached_count"],
+        "updated_at": latest_run["ended_at"],
+        "set_scope": json.loads(latest_run["set_scope"]),
+        "run_id": int(latest_run["id"]),
+    }
+
+
+def _status_payload(*, set_codes: list[str], image_version: str) -> dict:
+    """Build the full status payload used by text and JSON output."""
 
     settings = get_settings()
     store = SQLiteStore(settings.database_path)
     store.initialize()
-    text_runtime = get_embedding_runtime_status()
-    text_state = read_text_index_state(settings=settings)
+    latest_sync = store.get_latest_completed_sync(settings.default_bulk_type)
+    payload = {
+        "project_root": str(settings.project_root),
+        "database": {
+            "path": str(settings.database_path),
+            "exists": settings.database_path.exists(),
+            "total_cards": store.get_total_card_count(),
+        },
+        "latest_sync": None,
+        "text_index": _text_index_status_payload(store),
+        "text_embedding_runtime": get_embedding_runtime_status(),
+        "image_corpus": _image_cache_status_payload(store, set_codes=set_codes),
+        "image_index": _image_index_status_payload(
+            store,
+            image_version=image_version,
+            set_codes=set_codes,
+        ),
+        "image_embedding_runtime": get_image_embedding_runtime_status(settings=settings),
+    }
+    if latest_sync is not None:
+        payload["latest_sync"] = {
+            "id": int(latest_sync["id"]),
+            "bulk_type": latest_sync["bulk_type"],
+            "download_uri": latest_sync["download_uri"],
+            "updated_at": latest_sync["updated_at"],
+            "local_path": latest_sync["local_path"],
+            "row_count": int(latest_sync["row_count"] or 0),
+            "started_at": latest_sync["started_at"],
+            "ended_at": latest_sync["ended_at"],
+            "status": latest_sync["status"],
+            "message": latest_sync["message"],
+        }
+    return payload
 
-    print(f"[scraifall] Project root: {settings.project_root}")
+
+def _print_status(*, set_codes: list[str], image_version: str) -> None:
+    """Print a concise overview of local database and index state."""
+    payload = _status_payload(set_codes=set_codes, image_version=image_version)
+    print(f"[scraifall] Project root: {payload['project_root']}")
     print(
-        f"[scraifall] SQLite: path={settings.database_path}, exists={settings.database_path.exists()}"
+        f"[scraifall] SQLite: path={payload['database']['path']}, exists={payload['database']['exists']}, "
+        f"total_cards={payload['database']['total_cards']}"
     )
-    if text_state is None:
-        print(
-            f"[scraifall] Text index state: missing, collection={settings.text_collection_name}, "
-            f"model={text_runtime['model_name']}"
-        )
+    if payload["latest_sync"] is None:
+        print("[scraifall] Latest sync: missing")
     else:
-        indexed_count = text_state.get("indexed_count")
-        provider = text_state.get("provider") or text_runtime["provider"]
         print(
-            f"[scraifall] Text index state: status={text_state.get('status')}, "
-            f"collection={text_state.get('collection_name')}, provider={provider}, "
-            f"indexed_count={indexed_count}, updated_at={text_state.get('updated_at')}"
+            f"[scraifall] Latest sync: id={payload['latest_sync']['id']}, bulk_type={payload['latest_sync']['bulk_type']}, "
+            f"rows={payload['latest_sync']['row_count']}, updated_at={payload['latest_sync']['updated_at']}, "
+            f"ended_at={payload['latest_sync']['ended_at']}"
         )
+    text_index = payload["text_index"]
+    print(
+        f"[scraifall] Text index state: status={text_index['status']}, collection={text_index['collection_name']}, "
+        f"provider={text_index['provider']}, indexed_count={text_index['indexed_count']}, "
+        f"updated_at={text_index['updated_at']}, reason={text_index['reason']}"
+    )
+    text_runtime = payload["text_embedding_runtime"]
     print(
         f"[scraifall] Text embedding runtime: model={text_runtime['model_name']}, "
         f"loaded={text_runtime['model_loaded']}, loaded_at={text_runtime['loaded_at']}"
     )
-    _print_image_cache_status(set_codes)
-    _print_image_index_status(image_version=image_version, set_codes=set_codes)
+    image_corpus = payload["image_corpus"]
+    print(
+        f"[scraifall] Image corpus status: scope={_format_set_scope(image_corpus['set_scope'])}, "
+        f"total_cards={image_corpus['total_cards']}, cached_normal={image_corpus['cached_cards_by_version'].get('normal', 0)}, "
+        f"cached_art_crop={image_corpus['cached_cards_by_version'].get('art_crop', 0)}"
+    )
+    image_index = payload["image_index"]
+    print(
+        f"[scraifall] Image index status: status={image_index['status']}, version={image_index['image_version']}, "
+        f"collection={image_index['collection_name']}, model={image_index['model_name']}, "
+        f"indexed_count={image_index['indexed_count']}, cached_source_images={image_index['cached_source_images']}, "
+        f"updated_at={image_index['updated_at']}, reason={image_index['reason']}"
+    )
+    image_runtime = payload["image_embedding_runtime"]
+    print(
+        f"[scraifall] Image embedding runtime: model={image_runtime['model_name']}, "
+        f"loaded={image_runtime['model_loaded']}, loaded_at={image_runtime['loaded_at']}"
+    )
 
 
 def _run_sync(*, force_download: bool, rebuild_db: bool, verbose: bool):
@@ -250,7 +425,18 @@ def _handle_index_images(args: argparse.Namespace) -> int:
 
 
 def _handle_status(args: argparse.Namespace) -> int:
-    _print_status(set_codes=_parse_sets(args.sets), image_version=args.image_version)
+    set_codes = _parse_sets(args.sets)
+    if args.json:
+        print(
+            json.dumps(
+                _status_payload(set_codes=set_codes, image_version=args.image_version),
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+        )
+    else:
+        _print_status(set_codes=set_codes, image_version=args.image_version)
     return 0
 
 
@@ -420,6 +606,11 @@ def _build_parser_status(subparsers) -> None:
         "--image-version",
         choices=["normal", "art_crop"],
         default="art_crop",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON instead of the human summary.",
     )
     parser.set_defaults(handler=_handle_status)
 
