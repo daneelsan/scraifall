@@ -17,9 +17,10 @@ from .embeddings import (
     semantic_query,
 )
 from .index_state import read_text_index_state
+from .lingo import normalize_mtg_query
 from .normalize import infer_gameplay_hints
 from .storage import SQLiteStore
-from .types import CardMatch, CardRecord, IndexReport
+from .types import CardMatch, CardRecord, IndexReport, NormalizedQuery
 
 
 def build_text_index(
@@ -449,6 +450,7 @@ def by_text_semantics(
     min_score: float | None = None,
     provider: str | EmbeddingProvider | None = "local",
     settings: Settings | None = None,
+    normalize_mtg_lingo: bool = False,
 ) -> list[CardMatch]:
     """Run semantic retrieval against the text embedding collection."""
 
@@ -456,8 +458,13 @@ def by_text_semantics(
     threshold = min_score if min_score is not None else settings.semantic_score_threshold
     store = SQLiteStore(settings.database_path)
     allowed_ids = store.filter_card_ids(filters) if filters else None
+    normalized_query: NormalizedQuery | None = None
+    semantic_query_text = query
+    if normalize_mtg_lingo:
+        normalized_query = normalize_mtg_query(query)
+        semantic_query_text = normalized_query.semantic_query or query
     raw = semantic_query(
-        query,
+        semantic_query_text,
         top_k=max(top_k * 5, top_k),
         where=_semantic_where(filters),
         provider=provider,
@@ -480,6 +487,11 @@ def by_text_semantics(
         explanation = f"Semantic match with cosine-derived score {score:.3f}"
         if document:
             explanation += "; indexed from composite card text"
+        if normalized_query and normalized_query.detected_concepts:
+            explanation += (
+                "; lingo-normalized query="
+                f"{normalized_query.normalized_query!r}"
+            )
         results.append(
             CardMatch(
                 card=card,
@@ -613,6 +625,7 @@ def find_cards(
     legality_format: str | None = None,
     has_image: bool | None = None,
     keywords: list[str] | None = None,
+    normalize_mtg_lingo: bool = False,
 ) -> list[CardMatch]:
     """Retrieve cards through one structured search selector plus optional filters.
 
@@ -661,6 +674,7 @@ def find_cards(
             min_score=min_score,
             provider=provider,
             settings=settings,
+            normalize_mtg_lingo=normalize_mtg_lingo,
         )
 
     if merged_filters:

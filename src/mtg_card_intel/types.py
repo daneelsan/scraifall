@@ -89,3 +89,29 @@ class CardMatch:
     score: float
     mode: str
     explanation: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LingoEntry:
+    """One MTG lingo concept group used for semantic query normalization."""
+
+    concept_id: str
+    canonical_label: str
+    aliases: tuple[str, ...]
+    semantic_expansion: str
+    lexical_expansions: tuple[str, ...] = ()
+    strength: str = "medium"
+    enabled: bool = True
+    notes: str = ""
+
+
+@dataclass(slots=True)
+class NormalizedQuery:
+    """Normalized semantic-query payload derived from MTG lingo concepts."""
+
+    original_query: str
+    detected_concepts: list[str] = field(default_factory=list)
+    normalized_query: str = ""
+    semantic_query: str = ""
+    lexical_expansions: list[str] = field(default_factory=list)
+    debug_notes: list[str] = field(default_factory=list)

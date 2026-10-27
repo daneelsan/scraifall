@@ -349,6 +349,12 @@ app = create_web_app()
    - `05_tags_and_visual_search.ipynb`
    - `06_evaluation.ipynb`
 
+`04_semantic_search.ipynb` now includes an MTG lingo evaluation section that compares raw semantic queries against `normalize_mtg_lingo=True`, with examples split into:
+
+- strong lingo wins such as `blink creatures`
+- mixed/incomplete semantic queries such as `cheap wrath in white`
+- non-lingo natural-language queries such as `kill any monster`
+
 ## Quick start
 
 ```bash
@@ -551,6 +557,8 @@ print(fuzzy.name)
 
 General retrieval entrypoint. It uses a structured keyword-argument style for notebooks and programmatic use. Supported retrieval routes are `name`, literal Oracle text, semantic Oracle text, and structured `filters`.
 
+For semantic queries, the project now also supports an **optional MTG lingo normalization layer**. This is designed for community gameplay vocabulary such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`. It is **query-side only** in this milestone: it rewrites the semantic query before embedding, but it does not change `name` search, literal `oracle` search, or web behavior yet.
+
 Structured Oracle-text search:
 
 ```python
@@ -571,6 +579,25 @@ results = find_cards(
     top_k=5,
 )
 ```
+
+Semantic search with MTG lingo normalization:
+
+```python
+from mtg_card_intel import find_cards, normalize_mtg_query
+
+normalized = normalize_mtg_query("good mana dorks")
+print(normalized.detected_concepts)
+print(normalized.normalized_query)
+print(normalized.semantic_query)
+
+results = find_cards(
+    semantic="good mana dorks",
+    normalize_mtg_lingo=True,
+    top_k=5,
+)
+```
+
+This works best for **actual MTG vocabulary queries** such as `blink creatures` or `good mana dorks`. It is less useful for broad natural-language paraphrases such as `kill any monster`, which are still mostly testing the baseline semantic model rather than the lingo layer itself.
 
 Structured filter-only search:
 

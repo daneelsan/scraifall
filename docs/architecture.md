@@ -441,7 +441,10 @@ It supports structured usage like:
 - `find_cards(name="Lightning Bolt")`
 - `find_cards(oracle="destroy target creature")`
 - `find_cards(semantic="kill any monster")`
+- `find_cards(semantic="blink creatures", normalize_mtg_lingo=True)`
 - `find_cards(colors=["B"], mv=3)`
+
+For semantic queries only, the backend now has an optional **MTG lingo normalization layer**. This layer is query-side and data-driven: it detects enabled community gameplay terms such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`, then rewrites the semantic query into a more MTG-aware phrasing before embedding. It does not modify `name` lookup, literal `oracle` lookup, or web-route behavior in this milestone.
 
 ### Retrieval dispatch flow
 
@@ -450,9 +453,21 @@ flowchart TD
     A[find_cards] --> B{Which selector is set?}
     B -- name --> C[by_name]
     B -- oracle --> D[by_oracle_text]
-    B -- semantic --> E[by_text_semantics]
-    B -- filters only --> F[by_filters]
+    B -- semantic --> E[optional lingo normalization]
+    E --> F[by_text_semantics]
+    B -- filters only --> G[by_filters]
 ```
+
+### MTG lingo normalization
+
+The lingo layer is intentionally modest in this first milestone:
+
+- it is **opt-in** via `normalize_mtg_lingo=True`
+- it only affects `semantic=` queries
+- it preserves the original query and produces a normalized semantic query for debugging
+- it keeps lexical expansions for evaluation, but does not inject them into live retrieval yet
+
+This makes the feature easy to test in notebooks without changing existing name/oracle behavior.
 
 ### Deduplication
 

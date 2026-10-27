@@ -9,6 +9,7 @@ from .embeddings import (
     RemoteEmbeddingProvider,
 )
 from .ingest import cache_image_corpus, cache_images, get_image_cache_summary, sync_bulk_data
+from .lingo import get_mtg_lingo_entries, normalize_mtg_query
 from .retrieval import (
     build_text_index,
     build_image_index,
@@ -19,7 +20,16 @@ from .retrieval import (
     find_cards_by_art_tag,
     find_cards_by_image_query,
 )
-from .types import CardMatch, CardRecord, ImageCacheReport, ImageCacheSummary, IndexReport, SyncReport
+from .types import (
+    CardMatch,
+    CardRecord,
+    ImageCacheReport,
+    ImageCacheSummary,
+    IndexReport,
+    LingoEntry,
+    NormalizedQuery,
+    SyncReport,
+)
 from .web import create_app as create_web_app
 
 __all__ = [
@@ -34,6 +44,8 @@ __all__ = [
     "IndexReport",
     "LocalEmbeddingProvider",
     "LocalImageEmbeddingProvider",
+    "LingoEntry",
+    "NormalizedQuery",
     "RemoteEmbeddingProvider",
     "Settings",
     "SyncReport",
@@ -48,6 +60,8 @@ __all__ = [
     "find_cards_by_art_tag",
     "find_cards_by_image_query",
     "get_image_cache_summary",
+    "get_mtg_lingo_entries",
     "get_settings",
+    "normalize_mtg_query",
     "sync_bulk_data",
 ]
