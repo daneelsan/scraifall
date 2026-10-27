@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block title %}ScrAIFall{% endblock %}
+
+{% block content %}
+<section class="search-layout">
+  <section class="search-panel">
+    <h1>Card search</h1>
+    <p class="section-intro">
+      Start with a card name, then use the controls below to inspect how the local search behaves.
+    </p>
+
+    {% include "_search_form.html" %}
+
+    <p id="search-help" class="help-text">
+      The dedicated search page now lives at <code>/search</code>. This landing page stays as the
+      project playground and entry point.
+    </p>
+  </section>
+
+  <section class="content-grid">
+    <article class="panel status-panel full-row">
+      <h2>Project status</h2>
+      <dl class="meta-list compact-list">
+        <div>
+          <dt>Data directory</dt>
+          <dd><code>{{ data_dir }}</code></dd>
+        </div>
+        <div>
+          <dt>SQLite path</dt>
+          <dd><code>{{ database_path }}</code></dd>
+        </div>
+        <div>
+          <dt>Database detected</dt>
+          <dd>
+            <span class="status-badge {{ 'is-ready' if database_exists else 'is-missing' }}">
+              {{ "Ready" if database_exists else "Missing" }}
+            </span>
+          </dd>
+        </div>
+      </dl>
+    </article>
+
+    <article class="panel full-row">
+      <div class="panel-header">
+        <h2>What this UI is for</h2>
+        <a class="text-link" href="/health">API health</a>
+      </div>
+      <ul class="feature-list">
+        <li>Fast local lookup over your synced MTG database.</li>
+        <li>Progression from exact name search to lexical and semantic search.</li>
+        <li>A future card detail flow that can grow into rulings and combo exploration.</li>
+      </ul>
+      <p class="code-preview"><code>{{ example_call }}</code></p>
+    </article>
+
+    <article class="panel full-row">
+      <h2>Relevant links</h2>
+      <ul class="link-list">
+        <li><a class="text-link" href="/search">Dedicated search page</a></li>
+        <li><a class="text-link" href="/health">Local health endpoint</a></li>
+        <li><a class="text-link" href="https://scryfall.com/docs/api" target="_blank" rel="noreferrer">Scryfall API docs</a></li>
+        <li><a class="text-link" href="https://scryfall.com/docs/api/bulk-data" target="_blank" rel="noreferrer">Scryfall bulk-data docs</a></li>
+        <li><a class="text-link" href="https://scryfall.com/docs/syntax" target="_blank" rel="noreferrer">Scryfall search syntax</a></li>
+      </ul>
+    </article>
+  </section>
+</section>
+{% endblock %}

@@ -1,0 +1,38 @@
+<form class="search-form stacked-form" method="get" action="/search" aria-describedby="search-help">
+  <div class="primary-search-row">
+    <input
+      id="name"
+      name="name"
+      type="search"
+      placeholder="Search by card name — e.g. Lightning Bolt"
+      value="{{ controls.name }}"
+    />
+    <button type="submit">Search</button>
+  </div>
+
+  <fieldset class="control-group">
+    <legend>Playground controls</legend>
+
+    <div class="controls-grid">
+      <label class="field-group field-group-compact">
+        <span>Top results</span>
+        <input id="top_k" name="top_k" type="number" min="1" max="20" value="{{ controls.top_k }}" />
+      </label>
+
+      <label class="toggle-field">
+        <input type="checkbox" name="fuzzy_name" value="1" {% if controls.fuzzy_name %}checked{% endif %} />
+        <span>Use fuzzy fallback for typos</span>
+      </label>
+
+      <label class="toggle-field">
+        <input type="checkbox" name="has_image_only" value="1" {% if controls.has_image_only %}checked{% endif %} />
+        <span>Only show cards with cached image metadata</span>
+      </label>
+
+      <label class="toggle-field">
+        <input type="checkbox" name="show_explanations" value="1" {% if controls.show_explanations %}checked{% endif %} />
+        <span>Show debug explanations for each match</span>
+      </label>
+    </div>
+  </fieldset>
+</form>

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}Card not found · ScrAIFall{% endblock %}
+
+{% block content %}
+<section class="search-layout">
+  <article class="panel full-row">
+    <h1>Card not found</h1>
+    <p class="section-intro">No local card record matches <code>{{ missing_card_id }}</code>.</p>
+    <p><a class="text-link" href="/search">Go to search</a></p>
+  </article>
+</section>
+{% endblock %}

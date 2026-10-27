@@ -1,0 +1,48 @@
+<article class="panel results-preview full-row">
+  <div class="panel-header">
+    <h2>Results</h2>
+    <span class="muted">{{ result_count }} shown</span>
+  </div>
+
+  {% if status_message %}
+  <p class="status-message">{{ status_message }}</p>
+  {% endif %}
+
+  {% if matches %}
+    {% for match in matches %}
+    <div class="result-row">
+      <div class="card-thumb-placeholder">
+        {% if match.card.has_image %}Img{% else %}No img{% endif %}
+      </div>
+      <div class="result-copy">
+        <div class="result-title-row">
+          <strong><a class="result-link" href="/cards/{{ match.card.scryfall_id }}">{{ match.card.name }}</a></strong>
+          {% if match.card.mana_cost %}
+          <span class="mana-pill">{{ match.card.mana_cost }}</span>
+          {% endif %}
+        </div>
+        <div class="result-subtitle">
+          {{ match.card.type_line or "Card" }}
+          {% if match.card.set_code %} · {{ match.card.set_code|upper }}{% endif %}
+          {% if match.card.rarity %} · {{ match.card.rarity|title }}{% endif %}
+          {% if match.card.released_at %} · {{ match.card.released_at }}{% endif %}
+        </div>
+        {% if match.card.oracle_text %}
+        <p>{{ match.card.oracle_text }}</p>
+        {% endif %}
+        {% if controls.show_explanations and match.explanation %}
+        <p class="result-explanation">
+          <span class="explanation-badge">{{ match.mode }}</span>
+          {{ match.explanation }}
+        </p>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  {% else %}
+  <div class="empty-state">
+    <p>Try searching for a known card name like <strong>Lightning Bolt</strong>.</p>
+    <p class="muted">If your database is missing, run <code>sync_bulk_data()</code> first.</p>
+  </div>
+  {% endif %}
+</article>

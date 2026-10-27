@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Search · ScrAIFall{% endblock %}
+
+{% block content %}
+<section class="search-layout">
+  <section class="search-panel">
+    <div class="panel-header">
+      <div>
+        <h1>Search</h1>
+        <p class="section-intro">Name search now has a dedicated results page.</p>
+      </div>
+      <a class="text-link" href="/">Back to playground</a>
+    </div>
+
+    {% include "_search_form.html" %}
+
+    <p id="search-help" class="help-text">
+      Results below come from the local SQLite-backed search workflow, with optional fuzzy fallback.
+    </p>
+  </section>
+
+  <section class="content-grid">
+    <article class="panel full-row">
+      <div class="panel-header">
+        <h2>Query preview</h2>
+        <span class="muted">Current Python call</span>
+      </div>
+      <p class="code-preview"><code>{{ example_call }}</code></p>
+    </article>
+
+    {% include "_search_results.html" %}
+  </section>
+</section>
+{% endblock %}

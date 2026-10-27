@@ -1,0 +1,188 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from mtg_card_intel.config import Settings, configure_settings
+from mtg_card_intel.normalize import build_search_text
+from mtg_card_intel.storage import SQLiteStore
+from mtg_card_intel.web import create_app
+
+
+class WebAppTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        base = Path(self.tempdir.name)
+        configure_settings(
+            Settings(
+                data_dir=base / "data",
+                raw_dir=base / "data" / "raw",
+                images_dir=base / "data" / "images",
+                chroma_dir=base / "data" / "chroma",
+                database_path=base / "data" / "mtg.sqlite3",
+                benchmark_path=base / "data" / "benchmarks" / "example_queries.json",
+            )
+        )
+        self.settings = configure_settings.__globals__["_SETTINGS"]
+        self.store = SQLiteStore(self.settings.database_path)
+        self.store.initialize()
+        self.store.replace_cards(
+            [
+                {
+                    "scryfall_id": "bolt",
+                    "oracle_id": "o-bolt",
+                    "name": "Lightning Bolt",
+                    "mana_cost": "{R}",
+                    "cmc": 1,
+                    "type_line": "Instant",
+                    "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+                    "search_text": build_search_text(
+                        {
+                            "name": "Lightning Bolt",
+                            "type_line": "Instant",
+                            "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+                            "keywords": [],
+                            "colors": ["R"],
+                            "color_identity": ["R"],
+                            "rarity": "common",
+                            "set": "lea",
+                            "layout": "normal",
+                        }
+                    ),
+                    "colors": ["R"],
+                    "color_identity": ["R"],
+                    "keywords": [],
+                    "legalities": {"modern": "legal", "legacy": "legal"},
+                    "set_code": "lea",
+                    "collector_number": "161",
+                    "rarity": "common",
+                    "layout": "normal",
+                    "image_status": "highres_scan",
+                    "released_at": "1993-08-05",
+                    "flavor_text": None,
+                    "has_image": True,
+                    "metadata": {},
+                },
+                {
+                    "scryfall_id": "ritual",
+                    "oracle_id": "o-ritual",
+                    "name": "Dark Ritual",
+                    "mana_cost": "{B}",
+                    "cmc": 1,
+                    "type_line": "Instant",
+                    "oracle_text": "Add {B}{B}{B}.",
+                    "search_text": build_search_text(
+                        {
+                            "name": "Dark Ritual",
+                            "type_line": "Instant",
+                            "oracle_text": "Add {B}{B}{B}.",
+                            "keywords": [],
+                            "colors": ["B"],
+                            "color_identity": ["B"],
+                            "rarity": "common",
+                            "set": "lea",
+                            "layout": "normal",
+                        }
+                    ),
+                    "colors": ["B"],
+                    "color_identity": ["B"],
+                    "keywords": [],
+                    "legalities": {"modern": "not_legal"},
+                    "set_code": "lea",
+                    "collector_number": "105",
+                    "rarity": "common",
+                    "layout": "normal",
+                    "image_status": "highres_scan",
+                    "released_at": "1993-08-05",
+                    "flavor_text": None,
+                    "has_image": False,
+                    "metadata": {},
+                },
+            ],
+            [],
+            [],
+        )
+        self.client = TestClient(create_app())
+
+    def tearDown(self):
+        self.tempdir.cleanup()
+
+    def test_health_route_returns_ok_payload(self):
+        response = self.client.get("/health")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["app"], "scraifall")
+        self.assertIn("database_exists", payload)
+        self.assertTrue(payload["database_exists"])
+
+    def test_homepage_renders_web_shell(self):
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Scr", text)
+        self.assertIn("AI", text)
+        self.assertIn("Fall", text)
+        self.assertIn("Start with a card name", text)
+        self.assertIn("Use fuzzy fallback for typos", text)
+        self.assertIn("show debug explanations", text.lower())
+        self.assertIn("Relevant links", text)
+        self.assertIn("Dedicated search page", text)
+
+    def test_search_page_renders_matching_cards(self):
+        response = self.client.get("/search", params={"name": "Lightning Bolt", "top_k": 3})
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Name search now has a dedicated results page", text)
+        self.assertIn("Lightning Bolt", text)
+        self.assertIn("1 shown", text)
+        self.assertIn("/cards/bolt", text)
+        self.assertIn("find_cards(name=&#34;Lightning Bolt&#34;, top_k=3)", text)
+
+    def test_fuzzy_name_checkbox_recovers_typo(self):
+        response = self.client.get(
+            "/search",
+            params={"name": "Lightnng Bolt", "fuzzy_name": "1", "show_explanations": "1"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Lightning Bolt", text)
+        self.assertIn("closest fuzzy match", text)
+        self.assertIn("name_fuzzy", text)
+
+    def test_has_image_only_filter_hides_non_image_cards(self):
+        response = self.client.get("/search", params={"name": "Dark", "has_image_only": "1"})
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertNotIn("Dark Ritual", text)
+        self.assertIn("No matching cards found", text)
+
+    def test_card_detail_page_renders_card_metadata(self):
+        response = self.client.get("/cards/bolt")
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Lightning Bolt", text)
+        self.assertIn("Oracle text:", text)
+        self.assertIn("Scryfall ID", text)
+        self.assertIn("Back to search", text)
+
+    def test_card_detail_missing_returns_404_page(self):
+        response = self.client.get("/cards/missing-card")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertIn("Card not found", response.text)
+        self.assertIn("missing-card", response.text)
+
+    def test_static_stylesheet_is_served(self):
+        response = self.client.get("/static/app.css")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(":root", response.text)
+        self.assertIn(".detail-grid", response.text)
