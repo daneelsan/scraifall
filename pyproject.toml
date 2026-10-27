@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
-scraifall-setup-web = "mtg_card_intel.cli:main"
+scraifall = "mtg_card_intel.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

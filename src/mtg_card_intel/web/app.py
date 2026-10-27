@@ -68,18 +68,18 @@ def image_cache_command(set_codes_input: str | None) -> str:
     if not set_codes:
         return (
             "Add one or more set codes first, then run: "
-            "uv run scraifall-setup-web --image-corpus --image-sets LEA"
+            "uv run scraifall cache-images --corpus --sets LEA"
         )
     joined = ",".join(code.upper() for code in set_codes)
-    return f"uv run scraifall-setup-web --image-corpus --image-sets {joined}"
+    return f"uv run scraifall cache-images --corpus --sets {joined}"
 
 
 def semantic_index_command(force: bool = False) -> str:
     """Return the recommended CLI command for semantic-index setup."""
 
     if force:
-        return "uv run scraifall-setup-web --rebuild-semantic"
-    return "uv run scraifall-setup-web --semantic"
+        return "uv run scraifall index text --rebuild"
+    return "uv run scraifall index text --ensure"
 
 
 def _mana_symbol_classes(symbol: str) -> str:

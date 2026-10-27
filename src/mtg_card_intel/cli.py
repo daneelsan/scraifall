@@ -1,4 +1,4 @@
-"""Small command-line helpers for common local ScrAIFall workflows."""
+"""Command-line interface for common local ScrAIFall workflows."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import argparse
 from typing import Sequence
 
 from .config import get_settings
+from .embeddings import get_embedding_runtime_status
+from .index_state import read_text_index_state
 from .ingest import (
     cache_image_corpus,
     cache_images,
@@ -21,7 +23,7 @@ from .retrieval import (
 from .storage import SQLiteStore
 
 
-def _parse_image_sets(raw_value: str | None) -> list[str]:
+def _parse_sets(raw_value: str | None) -> list[str]:
     """Split a comma-delimited set list into normalized lowercase codes."""
 
     if not raw_value:
@@ -35,6 +37,30 @@ def _format_set_scope(set_codes: list[str]) -> str:
     if not set_codes:
         return "all cached sets"
     return ",".join(code.upper() for code in set_codes)
+
+
+def _verbosity(args: argparse.Namespace) -> bool:
+    """Return whether command progress logging should be enabled."""
+
+    return not getattr(args, "quiet", False)
+
+
+def _print_sync_summary(report) -> None:
+    """Print a compact sync result line."""
+
+    print(
+        f"[scraifall] Sync complete: status={report.status}, rows={report.row_count}, "
+        f"downloaded={report.downloaded}, rebuilt_database={report.rebuilt_database}"
+    )
+
+
+def _print_text_index_summary(report, *, action: str) -> None:
+    """Print a compact text-index result line."""
+
+    print(
+        f"[scraifall] Text index {action}: collection={report.collection_name}, "
+        f"provider={report.provider}, indexed_count={report.indexed_count}, rebuilt={report.rebuilt}"
+    )
 
 
 def _print_image_cache_status(set_codes: list[str]) -> None:
@@ -81,132 +107,72 @@ def _print_image_index_status(*, image_version: str, set_codes: list[str]) -> No
     )
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Build the argument parser for local setup helpers."""
+def _print_status(*, set_codes: list[str], image_version: str) -> None:
+    """Print a concise overview of local database and index state."""
 
-    parser = argparse.ArgumentParser(
-        prog="scraifall-setup-web",
-        description=(
-            "Prepare the local SQLite data and optional extras needed for the ScrAIFall web UI."
-        ),
+    settings = get_settings()
+    store = SQLiteStore(settings.database_path)
+    store.initialize()
+    text_runtime = get_embedding_runtime_status()
+    text_state = read_text_index_state(settings=settings)
+
+    print(f"[scraifall] Project root: {settings.project_root}")
+    print(
+        f"[scraifall] SQLite: path={settings.database_path}, exists={settings.database_path.exists()}"
     )
-    parser.add_argument(
-        "--force-download",
-        action="store_true",
-        help="Download a fresh Scryfall bulk file even if one already exists locally.",
+    if text_state is None:
+        print(
+            f"[scraifall] Text index state: missing, collection={settings.text_collection_name}, "
+            f"model={text_runtime['model_name']}"
+        )
+    else:
+        indexed_count = text_state.get("indexed_count")
+        provider = text_state.get("provider") or text_runtime["provider"]
+        print(
+            f"[scraifall] Text index state: status={text_state.get('status')}, "
+            f"collection={text_state.get('collection_name')}, provider={provider}, "
+            f"indexed_count={indexed_count}, updated_at={text_state.get('updated_at')}"
+        )
+    print(
+        f"[scraifall] Text embedding runtime: model={text_runtime['model_name']}, "
+        f"loaded={text_runtime['model_loaded']}, loaded_at={text_runtime['loaded_at']}"
     )
-    parser.add_argument(
-        "--rebuild-db",
-        action="store_true",
-        help="Rebuild SQLite from the local bulk file even if the sync metadata is current.",
-    )
-    parser.add_argument(
-        "--semantic",
-        action="store_true",
-        help="Also ensure the semantic text index exists after syncing SQLite.",
-    )
-    parser.add_argument(
-        "--rebuild-semantic",
-        action="store_true",
-        help="Force a full rebuild of the semantic text index after syncing SQLite.",
-    )
-    parser.add_argument(
-        "--image-semantic",
-        action="store_true",
-        help="Also ensure the image-concept index exists for the selected image scope.",
-    )
-    parser.add_argument(
-        "--rebuild-image-semantic",
-        action="store_true",
-        help="Force a full rebuild of the image-concept index after syncing SQLite.",
-    )
-    parser.add_argument(
-        "--cache-images",
-        action="store_true",
-        help="Also cache some image files after syncing SQLite.",
-    )
-    parser.add_argument(
-        "--image-corpus",
-        action="store_true",
-        help="Build the scoped image corpus using both normal and art_crop variants.",
-    )
-    parser.add_argument(
-        "--image-version",
-        choices=["normal", "art_crop"],
-        default="normal",
-        help="Image version to cache when --cache-images is enabled.",
-    )
-    parser.add_argument(
-        "--image-index-version",
-        choices=["normal", "art_crop"],
-        default="art_crop",
-        help="Image version to use when building or ensuring the image-concept index.",
-    )
-    parser.add_argument(
-        "--image-limit",
-        type=int,
-        default=50,
-        help="Maximum number of images to cache when --cache-images is enabled.",
-    )
-    parser.add_argument(
-        "--image-sets",
-        help="Comma-delimited set codes for scoped image caching, for example LEA,LEB.",
-    )
-    parser.add_argument(
-        "--quiet",
-        action="store_true",
-        help="Reduce progress logging.",
-    )
-    return parser
+    _print_image_cache_status(set_codes)
+    _print_image_index_status(image_version=image_version, set_codes=set_codes)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Run the web/demo setup workflow from command-line arguments."""
-
-    parser = build_parser()
-    args = parser.parse_args(list(argv) if argv is not None else None)
-    verbose = not args.quiet
-    image_sets = _parse_image_sets(args.image_sets)
-
-    if args.cache_images and args.image_corpus:
-        parser.error("Choose either --cache-images or --image-corpus, not both.")
+def _run_sync(*, force_download: bool, rebuild_db: bool, verbose: bool):
+    """Run the shared SQLite sync workflow and print a summary."""
 
     print("[scraifall] Syncing local card database...")
-    sync_report = sync_bulk_data(
-        force_download=args.force_download,
-        rebuild_db=args.rebuild_db,
+    report = sync_bulk_data(
+        force_download=force_download,
+        rebuild_db=rebuild_db,
         verbose=verbose,
     )
-    print(
-        f"[scraifall] Sync complete: status={sync_report.status}, rows={sync_report.row_count}, "
-        f"downloaded={sync_report.downloaded}, rebuilt_database={sync_report.rebuilt_database}"
+    _print_sync_summary(report)
+    return report
+
+
+def _handle_sync(args: argparse.Namespace) -> int:
+    _run_sync(
+        force_download=args.force_download,
+        rebuild_db=args.rebuild_db,
+        verbose=_verbosity(args),
     )
+    return 0
 
-    if args.rebuild_semantic:
-        print("[scraifall] Rebuilding semantic text index...")
-        index_report = build_text_index(rebuild=True, verbose=verbose)
-        print(
-            f"[scraifall] Semantic index rebuilt: collection={index_report.collection_name}, "
-            f"indexed_count={index_report.indexed_count}, rebuilt={index_report.rebuilt}"
-        )
-    elif args.semantic:
-        print("[scraifall] Ensuring semantic text index...")
-        index_report = ensure_text_index(verbose=verbose)
-        print(
-            f"[scraifall] Semantic index ready: collection={index_report.collection_name}, "
-            f"indexed_count={index_report.indexed_count}, rebuilt={index_report.rebuilt}"
-        )
 
-    image_scope_touched = False
-    if args.image_corpus:
-        if not image_sets:
-            parser.error("--image-corpus requires --image-sets")
+def _handle_cache_images(args: argparse.Namespace) -> int:
+    verbose = _verbosity(args)
+    set_codes = _parse_sets(args.sets)
+    if args.corpus:
         print(
             "[scraifall] Building image corpus: "
-            f"sets={','.join(image_sets)}, versions=normal,art_crop..."
+            f"sets={_format_set_scope(set_codes)}, versions=normal,art_crop..."
         )
         image_reports = cache_image_corpus(
-            set_codes=image_sets,
+            set_codes=set_codes,
             only_missing=True,
             verbose=verbose,
         )
@@ -215,71 +181,331 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"[scraifall] Image corpus {image_version}: downloaded={image_report.downloaded}, "
                 f"skipped={image_report.skipped}, failed={image_report.failed}"
             )
-        image_scope_touched = True
-    elif args.cache_images:
+    else:
         print(
-            f"[scraifall] Caching images: version={args.image_version}, limit={args.image_limit}, "
-            f"sets={_format_set_scope(image_sets)}..."
+            "[scraifall] Caching images: "
+            f"version={args.image_version}, limit={args.limit}, sets={_format_set_scope(set_codes)}..."
         )
         image_report = cache_images(
             image_version=args.image_version,
-            limit=args.image_limit,
+            limit=args.limit,
             only_missing=True,
             verbose=verbose,
-            set_codes=image_sets,
+            set_codes=set_codes,
         )
         print(
             f"[scraifall] Image cache complete: downloaded={image_report.downloaded}, "
             f"skipped={image_report.skipped}, failed={image_report.failed}"
         )
-        image_scope_touched = True
+    _print_image_cache_status(set_codes)
+    print("[scraifall] Next: run `uv run scraifall status` or build the image index.")
+    return 0
 
-    if args.rebuild_image_semantic:
+
+def _handle_index_text(args: argparse.Namespace) -> int:
+    verbose = _verbosity(args)
+    if args.rebuild:
+        print("[scraifall] Rebuilding semantic text index...")
+        report = build_text_index(rebuild=True, verbose=verbose)
+        _print_text_index_summary(report, action="rebuilt")
+    else:
+        print("[scraifall] Ensuring semantic text index...")
+        report = ensure_text_index(verbose=verbose)
+        _print_text_index_summary(report, action="ready")
+    print("[scraifall] Next: run `uv run scraifall status` or start the web app.")
+    return 0
+
+
+def _handle_index_images(args: argparse.Namespace) -> int:
+    verbose = _verbosity(args)
+    set_codes = _parse_sets(args.sets)
+    if args.rebuild:
         print(
             "[scraifall] Rebuilding image-concept index: "
-            f"version={args.image_index_version}, sets={_format_set_scope(image_sets)}..."
+            f"version={args.image_version}, sets={_format_set_scope(set_codes)}..."
         )
-        image_index_report = build_image_index(
-            image_version=args.image_index_version,
-            set_codes=image_sets,
+        report = build_image_index(
+            image_version=args.image_version,
+            set_codes=set_codes,
             rebuild=True,
             verbose=verbose,
         )
-        print(
-            f"[scraifall] Image index rebuilt: collection={image_index_report.collection_name}, "
-            f"provider={image_index_report.provider}, indexed_count={image_index_report.indexed_count}, "
-            f"rebuilt={image_index_report.rebuilt}"
-        )
-        image_scope_touched = True
-    elif args.image_semantic:
+    else:
         print(
             "[scraifall] Ensuring image-concept index: "
-            f"version={args.image_index_version}, sets={_format_set_scope(image_sets)}..."
+            f"version={args.image_version}, sets={_format_set_scope(set_codes)}..."
         )
-        image_index_report = ensure_image_index(
-            image_version=args.image_index_version,
-            set_codes=image_sets,
+        report = ensure_image_index(
+            image_version=args.image_version,
+            set_codes=set_codes,
             verbose=verbose,
         )
-        print(
-            f"[scraifall] Image index ready: collection={image_index_report.collection_name}, "
-            f"provider={image_index_report.provider}, indexed_count={image_index_report.indexed_count}, "
-            f"rebuilt={image_index_report.rebuilt}"
-        )
-        image_scope_touched = True
-
-    if image_scope_touched:
-        _print_image_cache_status(image_sets)
-        _print_image_index_status(
-            image_version=args.image_index_version,
-            set_codes=image_sets,
-        )
-        print("[scraifall] Image concept search can now be tested with:")
-        print("[scraifall]   notebooks/06_evaluation.ipynb")
-
-    print("[scraifall] Web UI can now be started with:")
-    print("[scraifall]   uv run uvicorn mtg_card_intel.web.app:app --reload")
+    print(
+        f"[scraifall] Image index ready: collection={report.collection_name}, provider={report.provider}, "
+        f"indexed_count={report.indexed_count}, rebuilt={report.rebuilt}"
+    )
+    _print_image_index_status(image_version=args.image_version, set_codes=set_codes)
+    print("[scraifall] Next: open `notebooks/06_evaluation.ipynb` to inspect results.")
     return 0
+
+
+def _handle_status(args: argparse.Namespace) -> int:
+    _print_status(set_codes=_parse_sets(args.sets), image_version=args.image_version)
+    return 0
+
+
+def _handle_setup_web(args: argparse.Namespace) -> int:
+    verbose = _verbosity(args)
+    _run_sync(force_download=False, rebuild_db=False, verbose=verbose)
+    if args.rebuild_semantic:
+        print("[scraifall] Rebuilding semantic text index...")
+        report = build_text_index(rebuild=True, verbose=verbose)
+        _print_text_index_summary(report, action="rebuilt")
+    elif args.semantic:
+        print("[scraifall] Ensuring semantic text index...")
+        report = ensure_text_index(verbose=verbose)
+        _print_text_index_summary(report, action="ready")
+    print("[scraifall] Next: run `uv run scraifall serve --reload`.")
+    return 0
+
+
+def _handle_setup_image_search(args: argparse.Namespace) -> int:
+    verbose = _verbosity(args)
+    set_codes = _parse_sets(args.sets)
+    if not set_codes:
+        raise SystemExit("--sets is required for `scraifall setup image-search`.")
+    if not args.skip_sync:
+        _run_sync(force_download=False, rebuild_db=False, verbose=verbose)
+    print(
+        "[scraifall] Building image corpus: "
+        f"sets={_format_set_scope(set_codes)}, versions=normal,art_crop..."
+    )
+    image_reports = cache_image_corpus(
+        set_codes=set_codes,
+        only_missing=True,
+        verbose=verbose,
+    )
+    for image_version, image_report in image_reports.items():
+        print(
+            f"[scraifall] Image corpus {image_version}: downloaded={image_report.downloaded}, "
+            f"skipped={image_report.skipped}, failed={image_report.failed}"
+        )
+    if args.rebuild_image_index:
+        print(
+            "[scraifall] Rebuilding image-concept index: "
+            f"version=art_crop, sets={_format_set_scope(set_codes)}..."
+        )
+        report = build_image_index(
+            image_version="art_crop",
+            set_codes=set_codes,
+            rebuild=True,
+            verbose=verbose,
+        )
+    else:
+        print(
+            "[scraifall] Ensuring image-concept index: "
+            f"version=art_crop, sets={_format_set_scope(set_codes)}..."
+        )
+        report = ensure_image_index(
+            image_version="art_crop",
+            set_codes=set_codes,
+            verbose=verbose,
+        )
+    print(
+        f"[scraifall] Image index ready: collection={report.collection_name}, provider={report.provider}, "
+        f"indexed_count={report.indexed_count}, rebuilt={report.rebuilt}"
+    )
+    _print_image_cache_status(set_codes)
+    _print_image_index_status(image_version="art_crop", set_codes=set_codes)
+    print("[scraifall] Next: open `notebooks/06_evaluation.ipynb`.")
+    return 0
+
+
+def _handle_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    url = f"http://{args.host}:{args.port}"
+    print(f"[scraifall] Starting local web app at {url}")
+    uvicorn.run(
+        "mtg_card_intel.web.app:app",
+        host=args.host,
+        port=args.port,
+        reload=args.reload,
+    )
+    return 0
+
+
+def _build_parser_sync(subparsers) -> None:
+    parser = subparsers.add_parser(
+        "sync",
+        help="Sync SQLite from the local or remote Scryfall bulk file.",
+    )
+    parser.add_argument("--force-download", action="store_true")
+    parser.add_argument("--rebuild-db", action="store_true")
+    parser.add_argument("--quiet", action="store_true", help="Reduce progress logging.")
+    parser.set_defaults(handler=_handle_sync)
+
+
+def _build_parser_cache_images(subparsers) -> None:
+    parser = subparsers.add_parser(
+        "cache-images",
+        help="Cache local image files for one version or the full image corpus.",
+    )
+    parser.add_argument("--sets", help="Comma-delimited set codes such as LEA,DOM.")
+    parser.add_argument(
+        "--image-version",
+        choices=["normal", "art_crop"],
+        default="normal",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Optional maximum number of image rows to cache when not using --corpus.",
+    )
+    parser.add_argument(
+        "--corpus",
+        action="store_true",
+        help="Cache both normal and art_crop variants for the selected set scope.",
+    )
+    parser.add_argument("--quiet", action="store_true", help="Reduce progress logging.")
+    parser.set_defaults(handler=_handle_cache_images)
+
+
+def _build_parser_index(subparsers) -> None:
+    parser = subparsers.add_parser(
+        "index",
+        help="Manage semantic text and image indexes.",
+    )
+    index_subparsers = parser.add_subparsers(dest="index_command", required=True)
+
+    text_parser = index_subparsers.add_parser(
+        "text",
+        help="Build or ensure the semantic text index.",
+    )
+    text_mode = text_parser.add_mutually_exclusive_group()
+    text_mode.add_argument("--ensure", action="store_true", help="Ensure the text index exists.")
+    text_mode.add_argument("--rebuild", action="store_true", help="Force a full rebuild.")
+    text_parser.add_argument("--quiet", action="store_true", help="Reduce progress logging.")
+    text_parser.set_defaults(handler=_handle_index_text)
+
+    image_parser = index_subparsers.add_parser(
+        "images",
+        help="Build or ensure the image concept index.",
+    )
+    image_mode = image_parser.add_mutually_exclusive_group()
+    image_mode.add_argument(
+        "--ensure",
+        action="store_true",
+        help="Ensure the image index exists.",
+    )
+    image_mode.add_argument("--rebuild", action="store_true", help="Force a full rebuild.")
+    image_parser.add_argument("--sets", help="Comma-delimited set codes such as LEA,DOM.")
+    image_parser.add_argument(
+        "--image-version",
+        choices=["normal", "art_crop"],
+        default="art_crop",
+    )
+    image_parser.add_argument("--quiet", action="store_true", help="Reduce progress logging.")
+    image_parser.set_defaults(handler=_handle_index_images)
+
+
+def _build_parser_status(subparsers) -> None:
+    parser = subparsers.add_parser(
+        "status",
+        help="Show current database, image corpus, and index state.",
+    )
+    parser.add_argument("--sets", help="Comma-delimited set codes such as LEA,DOM.")
+    parser.add_argument(
+        "--image-version",
+        choices=["normal", "art_crop"],
+        default="art_crop",
+    )
+    parser.set_defaults(handler=_handle_status)
+
+
+def _build_parser_setup(subparsers) -> None:
+    parser = subparsers.add_parser(
+        "setup",
+        help="Run opinionated setup presets for common workflows.",
+    )
+    setup_subparsers = parser.add_subparsers(dest="setup_command", required=True)
+
+    web_parser = setup_subparsers.add_parser(
+        "web",
+        help="Prepare the local SQLite data needed for the web UI.",
+    )
+    web_mode = web_parser.add_mutually_exclusive_group()
+    web_mode.add_argument(
+        "--semantic",
+        action="store_true",
+        help="Ensure the semantic text index exists after sync.",
+    )
+    web_mode.add_argument(
+        "--rebuild-semantic",
+        action="store_true",
+        help="Force a full rebuild of the semantic text index after sync.",
+    )
+    web_parser.add_argument("--quiet", action="store_true", help="Reduce progress logging.")
+    web_parser.set_defaults(handler=_handle_setup_web)
+
+    image_parser = setup_subparsers.add_parser(
+        "image-search",
+        help="Prepare a scoped local image-search workflow.",
+    )
+    image_parser.add_argument("--sets", required=True, help="Comma-delimited set codes such as LEA,DOM.")
+    image_parser.add_argument(
+        "--rebuild-image-index",
+        action="store_true",
+        help="Force a full rebuild of the image concept index after caching images.",
+    )
+    image_parser.add_argument(
+        "--skip-sync",
+        action="store_true",
+        help="Skip SQLite sync and reuse the existing local database.",
+    )
+    image_parser.add_argument("--quiet", action="store_true", help="Reduce progress logging.")
+    image_parser.set_defaults(handler=_handle_setup_image_search)
+
+
+def _build_parser_serve(subparsers) -> None:
+    parser = subparsers.add_parser(
+        "serve",
+        help="Start the local FastAPI web app.",
+    )
+    parser.add_argument("--reload", action="store_true", help="Enable uvicorn reload mode.")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.set_defaults(handler=_handle_serve)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the top-level ScrAIFall parser with grouped subcommands."""
+
+    parser = argparse.ArgumentParser(
+        prog="scraifall",
+        description="ScrAIFall command-line workflows for sync, indexing, status, and serving.",
+    )
+    subparsers = parser.add_subparsers(dest="command")
+    _build_parser_sync(subparsers)
+    _build_parser_cache_images(subparsers)
+    _build_parser_index(subparsers)
+    _build_parser_status(subparsers)
+    _build_parser_setup(subparsers)
+    _build_parser_serve(subparsers)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the ScrAIFall CLI from command-line arguments."""
+
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    handler = getattr(args, "handler", None)
+    if handler is None:
+        parser.print_help()
+        return 0
+    return handler(args)
 
 
 if __name__ == "__main__":

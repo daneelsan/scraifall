@@ -104,9 +104,9 @@
         .map((value) => value.trim().toUpperCase())
         .filter(Boolean);
       if (!codes.length) {
-        return 'Add one or more set codes first, then run: uv run scraifall-setup-web --image-corpus --image-sets LEA';
+        return 'Add one or more set codes first, then run: uv run scraifall cache-images --corpus --sets LEA';
       }
-      return `uv run scraifall-setup-web --image-corpus --image-sets ${codes.join(',')}`;
+      return `uv run scraifall cache-images --corpus --sets ${codes.join(',')}`;
     };
 
     const renderCommand = () => {

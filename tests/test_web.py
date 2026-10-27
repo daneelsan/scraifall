@@ -199,7 +199,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Relevant links", text)
         self.assertIn("Dedicated search page", text)
         self.assertIn("Show cache command", text)
-        self.assertIn("scraifall-setup-web --image-corpus", text)
+        self.assertIn("scraifall cache-images --corpus", text)
 
     def test_search_page_renders_matching_cards(self):
         response = self.client.get(
@@ -349,8 +349,8 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         text = response.text
         self.assertIn("Concept search is not ready yet", text)
-        self.assertIn("uv run scraifall-setup-web --semantic", text)
-        self.assertIn("uv run scraifall-setup-web --rebuild-semantic", text)
+        self.assertIn("uv run scraifall index text --ensure", text)
+        self.assertIn("uv run scraifall index text --rebuild", text)
         self.assertIn("Model loaded in web process", text)
 
     def test_search_page_rejects_name_and_oracle_together(self):
