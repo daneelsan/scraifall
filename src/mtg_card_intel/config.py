@@ -30,7 +30,7 @@ class Settings:
     default_image_version: str = "art_crop"
     stored_image_versions: tuple[str, ...] = field(default_factory=lambda: ("normal", "art_crop"))
     semantic_score_threshold: float = 0.30
-    image_score_threshold: float = 0.25
+    image_score_threshold: float = 0.20
     local_image_embedding_model: str = DEFAULT_LOCAL_IMAGE_EMBEDDING_MODEL
     text_collection_name: str = DEFAULT_TEXT_COLLECTION
     art_collection_name: str = DEFAULT_ART_COLLECTION

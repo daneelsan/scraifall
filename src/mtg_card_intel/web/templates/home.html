@@ -3,76 +3,222 @@
 {% block title %}ScrAIFall{% endblock %}
 
 {% block content %}
-<section class="search-layout">
-  <section class="search-panel">
-    <h1>Card search</h1>
-    <p class="section-intro">
-      Search by card name, exact Oracle wording, or broad card meaning, then use the controls
-      below to inspect how the local search behaves.
-    </p>
+<section class="home-layout">
+  <section class="panel hero-panel full-row">
+    <div class="panel-header">
+      <div>
+        <h1>Scr<span class="brand-accent">AI</span>Fall</h1>
+        <p class="hero-kicker">Local MTG search by text, meaning, and art.</p>
+        <p class="section-intro hero-intro">
+          A local MTG card intelligence workspace built on Scryfall bulk data, SQLite, Chroma,
+          and an offline image corpus. Use it to explore cards by exact wording, broader gameplay
+          meaning, or visual art concepts without depending on live search APIs during retrieval.
+        </p>
+      </div>
+    </div>
 
-    {% include "_search_form.html" %}
+    <div class="entry-card-stack">
+      <article class="entry-card entry-card-text">
+        <div class="entry-card-copy">
+          <div class="entry-card-title-row">
+            <span class="entry-card-icon" aria-hidden="true">⌕</span>
+            <h2>Text search</h2>
+          </div>
+          <p>
+            Look up cards by name, literal Oracle wording, or concept-level semantic meaning over
+            the full synced local card corpus.
+          </p>
+          <p class="entry-examples">
+            <strong>Examples:</strong> <code>Lightning Bolt</code> ·
+            <code>destroy target creature</code> · <code>cheap black removal</code>
+          </p>
+        </div>
+        <div class="entry-card-actions">
+          <p class="muted">Best for card lookup, mechanic discovery, and semantic retrieval.</p>
+          <a class="primary-link-button" href="/search">Open text search →</a>
+        </div>
+      </article>
 
-    <p id="search-help" class="help-text">
-      Use <strong>Name</strong> for direct lookup, <strong>Oracle text</strong> for exact text on
-      the card, and <strong>Concept search</strong> for the same idea in different words. The
-      dedicated search page lives at <code>/search</code>; this page is the main local entry
-      point.
-    </p>
+      <article class="entry-card entry-card-art">
+        <div class="entry-card-copy">
+          <div class="entry-card-title-row">
+            <span class="entry-card-icon" aria-hidden="true">🖼</span>
+            <h2>Art search</h2>
+          </div>
+          <p>
+            Search locally cached card art with natural-language prompts over a scoped offline image
+            corpus. Set scope stays explicit so the page only searches art that has already been
+            cached and indexed locally.
+          </p>
+          <p class="entry-examples">
+            <strong>Examples:</strong> <code>cat in the art</code> ·
+            <code>angel with wings</code> · <code>storm over the sea</code>
+          </p>
+        </div>
+        <div class="entry-card-actions">
+          <p class="muted">Best for visual exploration and future multimodal workflows.</p>
+          <a class="primary-link-button" href="/art-search">Open art search →</a>
+        </div>
+      </article>
+    </div>
   </section>
 
-  <section class="content-grid">
-    <article class="panel full-row">
-      {% include "_image_corpus_status.html" %}
+  <section class="content-grid home-content-grid">
+    <article class="panel full-row home-explainer-panel">
+      <div class="panel-header">
+        <h2>What this app does</h2>
+        <span class="muted">Local MTG search and analysis stack</span>
+      </div>
+      <div class="two-column-copy">
+        <div>
+          <p>
+            ScrAIFall turns daily Scryfall bulk exports into a local card-search system that stays
+            useful in notebooks, scripts, and the browser. The text side covers exact lookup,
+            lexical filtering, and semantic retrieval over the synced card corpus.
+          </p>
+          <p>
+            The art side keeps a separate scoped image corpus on disk so visual exploration stays
+            storage-conscious. That makes it possible to experiment with text-to-art retrieval now
+            and multimodal workflows later without changing the core local architecture.
+          </p>
+        </div>
+        <div>
+          <ul class="feature-list">
+            <li>SQLite stores the canonical synced card corpus and local run history.</li>
+            <li>Chroma stores semantic text and art-embedding indexes.</li>
+            <li>The web UI is read-only; syncing, caching, and indexing happen via CLI/notebooks.</li>
+            <li>The project is designed to grow into combo, rulings, and assistant-style tools.</li>
+          </ul>
+        </div>
+      </div>
     </article>
 
-    <article class="panel status-panel full-row">
-      <h2>Project status</h2>
-      <dl class="meta-list compact-list">
-        <div>
-          <dt>Data directory</dt>
-          <dd><code>{{ data_dir }}</code></dd>
-        </div>
-        <div>
-          <dt>SQLite path</dt>
-          <dd><code>{{ database_path }}</code></dd>
-        </div>
-        <div>
-          <dt>Database detected</dt>
-          <dd>
-            <span class="status-badge {{ 'is-ready' if database_exists else 'is-missing' }}">
-              {{ "Ready" if database_exists else "Missing" }}
-            </span>
-          </dd>
-        </div>
-      </dl>
+    <article class="panel full-row overview-panel">
+      <div class="panel-header">
+        <h2>Local project state</h2>
+        <span class="muted">Data, text, and art readiness</span>
+      </div>
+      <div class="overview-grid">
+        <section class="overview-block">
+          <h3>Data</h3>
+          <p class="overview-highlight">{{ total_cards }} cards synced locally</p>
+          <dl class="meta-list compact-list">
+            <div>
+              <dt>SQLite</dt>
+              <dd>
+                <span class="status-badge {{ 'is-ready' if database_exists else 'is-missing' }}">
+                  {{ 'Ready' if database_exists else 'Missing' }}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Total cards</dt>
+              <dd>{{ total_cards }}</dd>
+            </div>
+            <div>
+              <dt>Latest sync</dt>
+              <dd>{{ latest_sync.ended_at if latest_sync else 'Not synced yet' }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="overview-block">
+          <h3>Text search</h3>
+          <p class="overview-highlight">
+            {{ text_index_state.status|title if text_index_state else 'Missing' }} semantic text index
+          </p>
+          <dl class="meta-list compact-list">
+            <div>
+              <dt>Index state</dt>
+              <dd>{{ text_index_state.status|title if text_index_state else 'Missing' }}</dd>
+            </div>
+            <div>
+              <dt>Provider</dt>
+              <dd>{{ embedding_runtime.provider }}</dd>
+            </div>
+            <div>
+              <dt>Model</dt>
+              <dd><code>{{ embedding_runtime.model_name or default_embedding_model }}</code></dd>
+            </div>
+            <div>
+              <dt>Loaded in web process</dt>
+              <dd>{{ 'Yes' if embedding_runtime.model_loaded else 'No' }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="overview-block">
+          <h3>Art search</h3>
+          <p class="overview-highlight">
+            {{ image_cache_summary.cached_cards_by_version.get('art_crop', 0) }} art crops cached locally
+          </p>
+          <dl class="meta-list compact-list">
+            <div>
+              <dt>Cards in image corpus</dt>
+              <dd>{{ image_cache_summary.total_cards }}</dd>
+            </div>
+            <div>
+              <dt>Cached normal</dt>
+              <dd>{{ image_cache_summary.cached_cards_by_version.get('normal', 0) }}</dd>
+            </div>
+            <div>
+              <dt>Cached art crops</dt>
+              <dd>{{ image_cache_summary.cached_cards_by_version.get('art_crop', 0) }}</dd>
+            </div>
+            <div>
+              <dt>Image model</dt>
+              <dd><code>{{ image_embedding_runtime.model_name }}</code></dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+      <details class="inline-details technical-paths-details">
+        <summary>Technical paths</summary>
+        <dl class="meta-list compact-list">
+          <div>
+            <dt>Project root</dt>
+            <dd><code>{{ project_root }}</code></dd>
+          </div>
+          <div>
+            <dt>Data directory</dt>
+            <dd><code>{{ data_dir }}</code></dd>
+          </div>
+          <div>
+            <dt>SQLite path</dt>
+            <dd><code>{{ database_path }}</code></dd>
+          </div>
+        </dl>
+      </details>
     </article>
 
     <article class="panel full-row">
       <div class="panel-header">
-        <h2>What this app does</h2>
-        <a class="text-link" href="/health">API health</a>
+        <h2>Project links</h2>
+        <span class="muted">Docs and source</span>
       </div>
-      <ul class="feature-list">
-        <li>Fast local lookup over your synced MTG database.</li>
-        <li>Name lookup, exact Oracle-text matching, and concept-level semantic search.</li>
-        <li>One shared backend powering both precise and meaning-based retrieval.</li>
-        <li>A future card detail flow that can grow into rulings and combo exploration.</li>
-      </ul>
-      <p class="code-preview"><code>{{ example_call }}</code></p>
-    </article>
-
-    <article class="panel full-row">
-      <h2>Relevant links</h2>
       <ul class="link-list">
-        <li><a class="text-link" href="/search">Dedicated search page</a></li>
+        <li><a class="text-link" href="/search">Text search page</a></li>
         <li><a class="text-link" href="/art-search">Art concept search page</a></li>
         <li><a class="text-link" href="/health">Local health endpoint</a></li>
+        {% if repo_url %}
+        <li><a class="text-link" href="{{ repo_url|replace('.git', '') }}" target="_blank" rel="noreferrer">Repository</a></li>
+        <li><a class="text-link" href="{{ repo_url|replace('.git', '') }}/blob/main/README.md" target="_blank" rel="noreferrer">README</a></li>
+        <li><a class="text-link" href="{{ repo_url|replace('.git', '') }}/blob/main/docs/architecture.md" target="_blank" rel="noreferrer">Architecture docs</a></li>
+        {% endif %}
         <li><a class="text-link" href="https://scryfall.com/docs/api" target="_blank" rel="noreferrer">Scryfall API docs</a></li>
         <li><a class="text-link" href="https://scryfall.com/docs/api/bulk-data" target="_blank" rel="noreferrer">Scryfall bulk-data docs</a></li>
-        <li><a class="text-link" href="https://scryfall.com/docs/syntax" target="_blank" rel="noreferrer">Scryfall search syntax</a></li>
       </ul>
     </article>
+
+    <details class="panel full-row collapsible-panel">
+      <summary class="collapsible-summary">
+        <span>Image corpus details</span>
+        <span class="muted">Offline image workflow</span>
+      </summary>
+      <div class="collapsible-body">
+        {% include "_image_corpus_status.html" %}
+      </div>
+    </details>
 
     <details class="panel full-row collapsible-panel">
       <summary class="collapsible-summary">
@@ -85,8 +231,4 @@
     </details>
   </section>
 </section>
-{% endblock %}
-
-{% block scripts %}
-{% include "_search_form_scripts.html" %}
 {% endblock %}

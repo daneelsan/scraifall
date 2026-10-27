@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 import re
+import subprocess
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -602,18 +603,38 @@ def _app_context(request: Request) -> dict[str, Any]:
 
     settings = get_settings()
     image_cache_summary = ImageCacheSummary()
+    total_cards = 0
+    latest_sync = None
     text_index_state = read_text_index_state(settings=settings)
     embedding_runtime = get_embedding_runtime_status()
     image_embedding_runtime = get_image_embedding_runtime_status(settings=settings)
     if settings.database_path.exists():
+        store = SQLiteStore(settings.database_path)
+        store.initialize()
         image_cache_summary = get_image_cache_summary(settings=settings)
+        total_cards = store.get_total_card_count()
+        latest_sync = store.get_latest_completed_sync(settings.default_bulk_type)
     css_path = WEB_ROOT / "static" / "app.css"
+    repo_url = None
+    try:
+        repo_url = subprocess.run(
+            ["git", "-C", str(settings.project_root), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except Exception:
+        repo_url = None
     return {
         "request": request,
         "page_title": "ScrAIFall",
         "database_exists": settings.database_path.exists(),
         "database_path": str(settings.database_path),
         "data_dir": str(settings.data_dir),
+        "project_root": str(settings.project_root),
+        "total_cards": total_cards,
+        "latest_sync": latest_sync,
+        "repo_url": repo_url,
         "text_index_state": text_index_state,
         "embedding_runtime": embedding_runtime,
         "image_embedding_runtime": image_embedding_runtime,
@@ -668,15 +689,7 @@ def create_app() -> FastAPI:
     def homepage(request: Request) -> HTMLResponse:
         """Render the landing page for the search UI."""
 
-        controls = _parse_controls(request)
-        return _render_template(
-            request,
-            "home.html",
-            {
-                "controls": controls,
-                "example_call": _build_example_call(controls),
-            },
-        )
+        return _render_template(request, "home.html", {})
 
     @app.get("/search", response_class=HTMLResponse)
     def search_page(request: Request) -> HTMLResponse:
