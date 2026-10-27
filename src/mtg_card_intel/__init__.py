@@ -16,6 +16,7 @@ from .retrieval import (
     find_cards_by_image_query,
 )
 from .types import CardMatch, CardRecord, ImageCacheReport, IndexReport, SyncReport
+from .web import create_app as create_web_app
 
 __all__ = [
     "CardMatch",
@@ -31,6 +32,7 @@ __all__ = [
     "build_text_index",
     "cache_images",
     "configure_settings",
+    "create_web_app",
     "find_card_by_name",
     "find_cards",
     "find_cards_by_art_tag",

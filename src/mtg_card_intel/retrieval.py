@@ -404,7 +404,7 @@ def find_cards(
     *,
     name: str | None = None,
     oracle: str | None = None,
-    oracle_semantic: str | None = None,
+    semantic: str | None = None,
     colors: list[str] | None = None,
     color_identity: list[str] | None = None,
     cmc: int | float | None = None,
@@ -423,7 +423,7 @@ def find_cards(
 ) -> list[CardMatch]:
     """Retrieve cards through one structured search selector plus optional filters.
 
-    Exactly one of ``name=``, ``oracle=``, or ``oracle_semantic=`` may be
+    Exactly one of ``name=``, ``oracle=``, or ``semantic=`` may be
     provided. If none is provided, the function falls back to filter-only search.
     Results are grouped by oracle identity and prefer the earliest printing.
     """
@@ -450,18 +450,18 @@ def find_cards(
     search_fields = [
         name is not None,
         oracle is not None,
-        oracle_semantic is not None,
+        semantic is not None,
     ]
     if sum(search_fields) > 1:
-        raise ValueError("Provide only one of name=, oracle=, or oracle_semantic=")
+        raise ValueError("Provide only one of name=, oracle=, or semantic=")
 
     if name is not None:
         return by_name(name, top_k=top_k, settings=settings)
     if oracle is not None:
         return by_oracle_text(oracle, filters=merged_filters, top_k=top_k, settings=settings)
-    if oracle_semantic is not None:
+    if semantic is not None:
         return by_text_semantics(
-            oracle_semantic,
+            semantic,
             filters=merged_filters,
             top_k=top_k,
             min_score=min_score,
@@ -471,7 +471,7 @@ def find_cards(
 
     if merged_filters:
         return by_filters(merged_filters, top_k=top_k, settings=settings)
-    raise ValueError("find_cards() requires name=, oracle=, oracle_semantic=, or filters")
+    raise ValueError("find_cards() requires name=, oracle=, semantic=, or filters")
 
 
 def find_cards_by_art_tag(

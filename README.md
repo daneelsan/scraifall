@@ -83,7 +83,7 @@ flowchart TD
     Q[User query] --> T{Query type}
     T -- name --> N1[Name lookup\nSQLite]
     T -- oracle --> L1[FTS lexical search\nSQLite]
-    T -- oracle_semantic --> S1[Semantic query\nChromaDB]
+    T -- semantic --> S1[Semantic query\nChromaDB]
     T -- filters only --> F1[Structured filter\nSQLite]
     N1 --> D[Deduplicate by oracle_id\nprefer earliest printing]
     L1 --> D
@@ -364,7 +364,7 @@ Structured semantic search with filters:
 
 ```python
 results = find_cards(
-    oracle_semantic="kill any monster",
+    semantic="kill any monster",
     colors=["B"],
     mv=3,
     top_k=5,

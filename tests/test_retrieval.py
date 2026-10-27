@@ -289,7 +289,7 @@ class RetrievalTests(unittest.TestCase):
                 oracle="destroy target creature", top_k=5, settings=self.settings
             )
             semantic_matches = find_cards(
-                oracle_semantic="kill any monster",
+                semantic="kill any monster",
                 colors=["B"],
                 mv=3,
                 top_k=5,
@@ -402,7 +402,7 @@ class RetrievalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             find_cards(
                 oracle="destroy target creature",
-                oracle_semantic="destroy target creature",
+                semantic="destroy target creature",
                 settings=self.settings,
             )
         with self.assertRaises(ValueError):

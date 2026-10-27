@@ -440,7 +440,7 @@ It supports structured usage like:
 
 - `find_cards(name="Lightning Bolt")`
 - `find_cards(oracle="destroy target creature")`
-- `find_cards(oracle_semantic="kill any monster")`
+- `find_cards(semantic="kill any monster")`
 - `find_cards(colors=["B"], mv=3)`
 
 ### Retrieval dispatch flow
@@ -450,7 +450,7 @@ flowchart TD
     A[find_cards] --> B{Which selector is set?}
     B -- name --> C[by_name]
     B -- oracle --> D[by_oracle_text]
-    B -- oracle_semantic --> E[by_text_semantics]
+    B -- semantic --> E[by_text_semantics]
     B -- filters only --> F[by_filters]
 ```
 
@@ -733,7 +733,7 @@ That order goes from foundational concepts to user-facing behavior.
 
 1. render actual cached images when available
 2. add `oracle=` search to `/search`
-3. add `oracle_semantic=` search to `/search`
+3. add `semantic=` search to `/search`
 4. add structured filters such as color and mana value
 5. optionally add HTMX for smoother interactions
 
