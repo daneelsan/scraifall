@@ -1,12 +1,15 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from mtg_card_intel.config import Settings, configure_settings
+from mtg_card_intel.index_state import mark_text_index_fresh
 from mtg_card_intel.normalize import build_search_text
 from mtg_card_intel.storage import SQLiteStore
+from mtg_card_intel.types import CardMatch
 from mtg_card_intel.web import create_app
 
 
@@ -175,23 +178,44 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Scr", text)
         self.assertIn("AI", text)
         self.assertIn("Fall", text)
-        self.assertIn("Start with a card name", text)
+        self.assertIn("Search by card name", text)
+        self.assertIn("Concept search", text)
+        self.assertIn("same idea in different words", text.lower())
+        self.assertIn('name="query_mode"', text)
+        self.assertIn('name="query"', text)
+        self.assertIn("Name: direct lookup by card title.", text)
+        self.assertIn("Filters", text)
+        self.assertIn("Advanced", text)
+        self.assertIn("search-combo-bar", text)
         self.assertIn("Use fuzzy fallback for name typos", text)
-        self.assertIn("show debug explanations", text.lower())
+        self.assertIn("Searching concept index... This can take a moment on CPU.", text)
+        self.assertIn("show match details", text.lower())
         self.assertIn("Image corpus status", text)
         self.assertIn("Cards in current image corpus", text)
+        self.assertIn("System status", text)
+        self.assertIn("Model loaded in web process", text)
+        self.assertIn("Not loaded yet", text)
         self.assertIn("Relevant links", text)
         self.assertIn("Dedicated search page", text)
         self.assertIn("Show cache command", text)
         self.assertIn("scraifall-setup-web --image-corpus", text)
 
     def test_search_page_renders_matching_cards(self):
-        response = self.client.get("/search", params={"name": "Lightning Bolt", "top_k": 3})
+        response = self.client.get(
+            "/search",
+            params={"query_mode": "name", "query": "Lightning Bolt", "top_k": 3},
+        )
 
         self.assertEqual(response.status_code, 200)
         text = response.text
-        self.assertIn("Name and Oracle-text search now share a dedicated results page", text)
         self.assertIn("Image corpus status", text)
+        self.assertIn("System status", text)
+        self.assertIn("Exact words on the card", text)
+        self.assertIn("Same idea, different wording", text)
+        self.assertIn("Name: direct lookup by card title.", text)
+        self.assertIn("Filters", text)
+        self.assertIn("Advanced", text)
+        self.assertIn("data-search-loading", text)
         self.assertIn("Lightning Bolt", text)
         self.assertIn("1 shown", text)
         self.assertIn("/cards/bolt", text)
@@ -228,7 +252,7 @@ class WebAppTests(unittest.TestCase):
     def test_search_page_supports_oracle_query(self):
         response = self.client.get(
             "/search",
-            params={"oracle": "deals 3 damage to any target", "top_k": 3},
+            params={"query_mode": "oracle", "query": "deals 3 damage to any target", "top_k": 3},
         )
 
         self.assertEqual(response.status_code, 200)
@@ -239,6 +263,60 @@ class WebAppTests(unittest.TestCase):
             "find_cards(oracle=&#34;deals 3 damage to any target&#34;, top_k=3)",
             text,
         )
+        self.assertIn("Oracle: exact words from the rules text.", text)
+
+    def test_search_page_supports_semantic_query(self):
+        mark_text_index_fresh(
+            provider="fake",
+            indexed_count=3,
+            source_run_id=1,
+            bulk_type="default_cards",
+            bulk_updated_at="2026-10-26T12:00:00+00:00",
+            settings=self.settings,
+        )
+        semantic_match = CardMatch(
+            card=self.store.fetch_card_by_id("bolt"),
+            score=0.91,
+            mode="semantic",
+            explanation="Semantic match with cosine-derived score 0.910",
+        )
+
+        with patch(
+            "mtg_card_intel.web.app.find_cards",
+            return_value=[semantic_match],
+        ) as find_cards_mock:
+            response = self.client.get(
+                "/search",
+                params={"query_mode": "semantic", "query": "kill any monster", "top_k": 3},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Lightning Bolt", text)
+        self.assertIn("semantic", text)
+        self.assertIn(
+            "find_cards(semantic=&#34;kill any monster&#34;, top_k=3)",
+            text,
+        )
+        self.assertIn("Concept: similar meaning, even with different wording.", text)
+        find_cards_mock.assert_called_once_with(
+            semantic="kill any monster",
+            top_k=3,
+            set_codes=[],
+        )
+
+    def test_search_page_blocks_semantic_when_index_is_not_ready(self):
+        response = self.client.get(
+            "/search",
+            params={"query_mode": "semantic", "query": "kill any monster", "top_k": 3},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Concept search is not ready yet", text)
+        self.assertIn("uv run scraifall-setup-web --semantic", text)
+        self.assertIn("uv run scraifall-setup-web --rebuild-semantic", text)
+        self.assertIn("Model loaded in web process", text)
 
     def test_search_page_rejects_name_and_oracle_together(self):
         response = self.client.get(
@@ -247,12 +325,32 @@ class WebAppTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Use either card name or Oracle text", response.text)
+        self.assertIn(
+            "Use either card name, Oracle text, or Concept search",
+            response.text,
+        )
+
+    def test_search_page_rejects_semantic_with_other_query_modes(self):
+        response = self.client.get(
+            "/search",
+            params={"oracle": "damage", "semantic": "kill any monster"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            "Use either card name, Oracle text, or Concept search",
+            response.text,
+        )
 
     def test_fuzzy_name_checkbox_recovers_typo(self):
         response = self.client.get(
             "/search",
-            params={"name": "Lightnng Bolt", "fuzzy_name": "1", "show_explanations": "1"},
+            params={
+                "query_mode": "name",
+                "query": "Lightnng Bolt",
+                "fuzzy_name": "1",
+                "show_explanations": "1",
+            },
         )
 
         self.assertEqual(response.status_code, 200)

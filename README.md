@@ -175,9 +175,10 @@ Notes:
 ## Web UI
 
 The repository now includes a minimal server-rendered web app built with FastAPI and Jinja templates.
-It now includes a landing page, a dedicated `/search` flow for `name` and `oracle` queries,
-set filtering for corpus-aligned browsing, a first card detail page, cached local image rendering
-when available, shared templates, static assets, and a health route.
+It now includes a landing page, a dedicated `/search` flow for `name`, literal `oracle`, and
+semantic `Concept search` queries, set filtering for corpus-aligned browsing, a first card detail
+page, cached local image rendering when available, shared templates, static assets, and a health
+route.
 
 Run it locally:
 
@@ -221,7 +222,7 @@ Then open [http://127.0.0.1:8000](http://127.0.0.1:8000).
 Useful routes right now:
 
 - `/` — landing page and search playground
-- `/search` — dedicated name, Oracle-text, and set-filtered results page
+- `/search` — dedicated name, Oracle-text, concept-search, and set-filtered results page
 - `/cards/{scryfall_id}` — first local card detail page
 - `/health` — JSON health payload
 - `/static/app.css` — web stylesheet
@@ -229,6 +230,9 @@ Useful routes right now:
 On `/search`, use the `Sets` field to constrain results to one or more set codes such as `LEA,LEB`.
 This is especially useful when the local image corpus only covers selected sets and most cards
 outside that subset would otherwise show placeholders.
+
+`Concept search` uses the semantic Chroma index. If that index is missing or stale, the web UI
+stays read-only and shows the setup helper command instead of building the index automatically.
 
 To display real cached card images in the web UI, build a local image corpus first:
 
@@ -238,6 +242,9 @@ uv run scraifall-setup-web --image-corpus --image-sets LEA,LEB
 
 The UI is read-only with respect to image acquisition. It prefers cached `normal` images and falls
 back to cached `art_crop` images when available.
+
+The `Show match details` control in the advanced section is a browser-side presentation toggle. It
+shows or hides explanation text for returned matches without changing the underlying search.
 
 You can also build the app object directly from Python:
 

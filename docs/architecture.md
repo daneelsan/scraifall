@@ -551,7 +551,7 @@ Because it is simple, local-friendly, and lets the backend stay in Python.
 - `/`
   - landing page and search playground
 - `/search`
-  - dedicated search results page with `name`, `oracle`, and `set_codes` controls
+  - dedicated search results page with `name`, `oracle`, `semantic`, and `set_codes` controls
 - `/cards/{scryfall_id}`
   - card detail page
 - `/health`
@@ -563,10 +563,18 @@ Because it is simple, local-friendly, and lets the backend stay in Python.
 flowchart TD
     A[Browser request] --> B[FastAPI route]
     B --> C[Parse query params into SearchControls]
-    C --> D[Call mtg_card_intel retrieval functions]
-    D --> E[Build template context]
-    E --> F[Jinja template renders HTML]
-    F --> G[Browser receives page]
+    C --> D{Query mode}
+    D -- name --> E[find_cards name=...]
+    D -- oracle --> F[find_cards oracle=...]
+    D -- semantic --> G[Check text-index state]
+    G -- fresh --> H[find_cards semantic=...]
+    G -- stale/missing --> I[Render helper message]
+    E --> J[Build template context]
+    F --> J
+    H --> J
+    I --> J
+    J --> K[Jinja template renders HTML]
+    K --> L[Browser receives page]
 ```
 
 ### Important files
@@ -715,9 +723,12 @@ These are important for understanding the current state honestly.
 - full art-tag ingestion pipeline
 - image-based semantic retrieval
 - richer Scryfall-like query parser
-- Oracle and semantic search controls in the web UI
 - rulings/combo assistant/chatbot workflow
 - richer image-corpus controls in the UI
+
+The current web UI already exposes `Name`, `Oracle`, and `Concept` search modes. Separately, the
+`Show match details` control is only a client-side presentation toggle; it does not affect
+retrieval.
 
 ---
 
@@ -744,10 +755,10 @@ That order goes from foundational concepts to user-facing behavior.
 
 ### Near-term web milestones
 
-1. add `semantic=` search to `/search`
-2. add structured filters such as color and mana value
-3. make image corpus status react to the active `set_codes` filter
-4. optionally add HTMX for smoother interactions
+1. add structured filters such as color and mana value
+2. make image corpus status react to the active `set_codes` filter
+3. optionally add HTMX for smoother interactions
+4. add semantic-result tuning controls such as score thresholds
 
 ### Longer-term product milestones
 

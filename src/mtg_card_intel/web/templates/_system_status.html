@@ -1,0 +1,34 @@
+<div class="panel-header">
+  <h2>System status</h2>
+  <span class="muted">Local semantic runtime</span>
+</div>
+<p class="section-intro">
+  Concept search is local and lazy-loaded. The first semantic query can be slower while the
+  embedding model loads into this web process.
+</p>
+<dl class="meta-list compact-list">
+  <div>
+    <dt>Semantic index state</dt>
+    <dd>{{ text_index_state.status|title if text_index_state else "Missing" }}</dd>
+  </div>
+  <div>
+    <dt>Embedding provider</dt>
+    <dd>{{ embedding_runtime.provider }}</dd>
+  </div>
+  <div>
+    <dt>Configured model</dt>
+    <dd><code>{{ embedding_runtime.model_name or default_embedding_model }}</code></dd>
+  </div>
+  <div>
+    <dt>Model loaded in web process</dt>
+    <dd>{{ "Yes" if embedding_runtime.model_loaded else "No" }}</dd>
+  </div>
+  <div>
+    <dt>Model loaded at</dt>
+    <dd>{{ embedding_runtime.loaded_at or "Not loaded yet" }}</dd>
+  </div>
+  <div>
+    <dt>Chroma directory</dt>
+    <dd><code>{{ data_dir }}/chroma</code></dd>
+  </div>
+</dl>

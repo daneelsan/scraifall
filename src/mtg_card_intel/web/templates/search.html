@@ -8,17 +8,17 @@
     <div class="panel-header">
       <div>
         <h1>Search</h1>
-        <p class="section-intro">Name and Oracle-text search now share a dedicated results page.</p>
       </div>
-      <a class="text-link" href="/">Back to playground</a>
+      <a class="text-link" href="/">Back home</a>
     </div>
 
     {% include "_search_form.html" %}
 
     <p id="search-help" class="help-text">
-      Results below come from the local SQLite-backed search workflow. Use the set filter to keep
-      results aligned with your cached image corpus, especially when most images are only available
-      for selected sets.
+      Use <strong>Name</strong> for direct card lookup, <strong>Oracle text</strong> for exact
+      wording on the card, and <strong>Concept search</strong> when you want similar meaning with
+      different wording. Use the set filter to keep results aligned with your cached image corpus,
+      especially when most images are only available for selected sets.
     </p>
   </section>
 
@@ -44,63 +44,20 @@
         {% include "_image_corpus_status.html" %}
       </div>
     </details>
+
+    <details class="panel full-row collapsible-panel">
+      <summary class="collapsible-summary">
+        <span>System status</span>
+        <span class="muted">Semantic runtime</span>
+      </summary>
+      <div class="collapsible-body">
+        {% include "_system_status.html" %}
+      </div>
+    </details>
   </section>
 </section>
 {% endblock %}
 
 {% block scripts %}
-<script>
-  (() => {
-    const setInput = document.querySelector('#set_codes');
-    const helper = document.querySelector('#image-cache-helper');
-    const trigger = document.querySelector('[data-cache-command-trigger]');
-    const output = document.querySelector('[data-cache-command-output]');
-    const copyButton = document.querySelector('[data-copy-cache-command]');
-
-    if (!setInput || !helper || !trigger || !output) {
-      return;
-    }
-
-    const buildCommand = (rawValue) => {
-      const codes = rawValue
-        .split(',')
-        .map((value) => value.trim().toUpperCase())
-        .filter(Boolean);
-      if (!codes.length) {
-        return 'Add one or more set codes first, then run: uv run scraifall-setup-web --image-corpus --image-sets LEA';
-      }
-      return `uv run scraifall-setup-web --image-corpus --image-sets ${codes.join(',')}`;
-    };
-
-    const renderCommand = () => {
-      output.textContent = buildCommand(setInput.value);
-    };
-
-    trigger.addEventListener('click', () => {
-      const isOpen = !helper.hidden;
-      helper.hidden = isOpen;
-      trigger.setAttribute('aria-expanded', String(!isOpen));
-      if (!isOpen) {
-        renderCommand();
-      }
-    });
-
-    setInput.addEventListener('input', renderCommand);
-
-    if (copyButton) {
-      copyButton.addEventListener('click', async () => {
-        const command = output.textContent || '';
-        try {
-          await navigator.clipboard.writeText(command);
-          copyButton.textContent = 'Copied';
-          window.setTimeout(() => {
-            copyButton.textContent = 'Copy';
-          }, 1200);
-        } catch (_error) {
-          copyButton.textContent = 'Copy failed';
-        }
-      });
-    }
-  })();
-</script>
+{% include "_search_form_scripts.html" %}
 {% endblock %}

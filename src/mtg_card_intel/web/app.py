@@ -15,7 +15,9 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
 from ..config import get_settings
+from ..embeddings import DEFAULT_LOCAL_EMBEDDING_MODEL, get_embedding_runtime_status
 from ..ingest import get_image_cache_summary
+from ..index_state import read_text_index_state
 from ..retrieval import find_card_by_name, find_cards
 from ..storage import SQLiteStore
 from ..types import CardMatch, CardRecord, ImageCacheSummary
@@ -37,8 +39,11 @@ RARITY_CSS_CLASS = {
 class SearchControls:
     """Homepage controls that let users tune the local search behavior."""
 
+    query_mode: str = "name"
+    query: str = ""
     name: str = ""
     oracle: str = ""
+    semantic: str = ""
     set_codes_input: str = ""
     top_k: int = 5
     fuzzy_name: bool = False
@@ -65,6 +70,14 @@ def image_cache_command(set_codes_input: str | None) -> str:
         )
     joined = ",".join(code.upper() for code in set_codes)
     return f"uv run scraifall-setup-web --image-corpus --image-sets {joined}"
+
+
+def semantic_index_command(force: bool = False) -> str:
+    """Return the recommended CLI command for semantic-index setup."""
+
+    if force:
+        return "uv run scraifall-setup-web --rebuild-semantic"
+    return "uv run scraifall-setup-web --semantic"
 
 
 def _mana_symbol_classes(symbol: str) -> str:
@@ -156,6 +169,7 @@ TEMPLATES.env.filters["card_text"] = render_card_text
 TEMPLATES.env.filters["rarity_class"] = rarity_css_class
 TEMPLATES.env.filters["release_year"] = release_year
 TEMPLATES.env.globals["image_cache_command"] = image_cache_command
+TEMPLATES.env.globals["semantic_index_command"] = semantic_index_command
 
 
 def _query_flag(request: Request, key: str) -> bool:
@@ -182,9 +196,40 @@ def _parse_controls(request: Request) -> SearchControls:
     except ValueError:
         top_k = 5
     top_k = max(1, min(top_k, 20))
+
+    query_mode = request.query_params.get("query_mode", "").strip().lower()
+    if query_mode not in {"name", "oracle", "semantic"}:
+        query_mode = ""
+
+    query = request.query_params.get("query", "").strip()
+    name = request.query_params.get("name", "").strip()
+    oracle = request.query_params.get("oracle", "").strip()
+    semantic = request.query_params.get("semantic", "").strip()
+
+    if query:
+        query_mode = query_mode or "name"
+        name = query if query_mode == "name" else ""
+        oracle = query if query_mode == "oracle" else ""
+        semantic = query if query_mode == "semantic" else ""
+    else:
+        if name:
+            query_mode = query_mode or "name"
+            query = name
+        elif oracle:
+            query_mode = query_mode or "oracle"
+            query = oracle
+        elif semantic:
+            query_mode = query_mode or "semantic"
+            query = semantic
+        else:
+            query_mode = query_mode or "name"
+
     return SearchControls(
-        name=request.query_params.get("name", "").strip(),
-        oracle=request.query_params.get("oracle", "").strip(),
+        query_mode=query_mode,
+        query=query,
+        name=name,
+        oracle=oracle,
+        semantic=semantic,
         set_codes_input=request.query_params.get("set_codes", "").strip(),
         top_k=top_k,
         fuzzy_name=_query_flag(request, "fuzzy_name"),
@@ -206,15 +251,33 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
 
     has_name_query = bool(controls.name)
     has_oracle_query = bool(controls.oracle)
+    has_semantic_query = bool(controls.semantic)
     set_codes = _parse_set_codes(controls.set_codes_input)
 
-    if has_name_query and has_oracle_query:
-        return [], "Use either card name or Oracle text in one search, not both at once."
+    active_searches = [has_name_query, has_oracle_query, has_semantic_query]
+    if sum(active_searches) > 1:
+        return [], (
+            "Use either card name, Oracle text, or Concept search in one search, "
+            "not more than one at once."
+        )
 
-    if not has_name_query and not has_oracle_query:
+    if not has_name_query and not has_oracle_query and not has_semantic_query:
         return [], None
 
-    if has_oracle_query:
+    if has_semantic_query:
+        state = read_text_index_state()
+        if state is None or state.get("status") != "fresh":
+            return [], (
+                "Concept search is not ready yet. Run "
+                f"`{semantic_index_command()}` first, or use "
+                f"`{semantic_index_command(force=True)}` for a full rebuild."
+            )
+        matches = find_cards(
+            semantic=controls.semantic,
+            top_k=controls.top_k,
+            set_codes=set_codes,
+        )
+    elif has_oracle_query:
         matches = find_cards(oracle=controls.oracle, top_k=controls.top_k, set_codes=set_codes)
     else:
         matches = find_cards(name=controls.name, top_k=controls.top_k, set_codes=set_codes)
@@ -240,10 +303,16 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
 def _build_example_call(controls: SearchControls) -> str:
     """Render a small Python-call preview that mirrors the current UI settings."""
 
-    if controls.oracle:
+    if controls.semantic:
+        call_parts = [f'semantic="{controls.semantic}"']
+    elif controls.oracle:
         call_parts = [f'oracle="{controls.oracle}"']
     elif controls.name:
         call_parts = [f'name="{controls.name}"']
+    elif controls.query_mode == "oracle":
+        call_parts = ['oracle="destroy target creature"']
+    elif controls.query_mode == "semantic":
+        call_parts = ['semantic="kill any monster"']
     else:
         call_parts = ['name="Lightning Bolt"']
     call_parts.append(f"top_k={controls.top_k}")
@@ -252,7 +321,7 @@ def _build_example_call(controls: SearchControls) -> str:
         call_parts.append(f"set_codes={set_codes!r}")
     if controls.has_image_only:
         call_parts.append("has_image=True")
-    if controls.fuzzy_name and controls.name and not controls.oracle:
+    if controls.fuzzy_name and controls.query_mode == "name" and controls.name:
         call_parts.append("# web fallback: fuzzy_name=True")
     return "find_cards(" + ", ".join(call_parts) + ")"
 
@@ -308,6 +377,8 @@ def _app_context(request: Request) -> dict[str, Any]:
 
     settings = get_settings()
     image_cache_summary = ImageCacheSummary()
+    text_index_state = read_text_index_state(settings=settings)
+    embedding_runtime = get_embedding_runtime_status()
     if settings.database_path.exists():
         image_cache_summary = get_image_cache_summary(settings=settings)
     return {
@@ -316,7 +387,10 @@ def _app_context(request: Request) -> dict[str, Any]:
         "database_exists": settings.database_path.exists(),
         "database_path": str(settings.database_path),
         "data_dir": str(settings.data_dir),
+        "text_index_state": text_index_state,
+        "embedding_runtime": embedding_runtime,
         "image_cache_summary": image_cache_summary,
+        "default_embedding_model": DEFAULT_LOCAL_EMBEDDING_MODEL,
     }
 
 
@@ -381,7 +455,7 @@ def create_app() -> FastAPI:
         matches: list[CardMatch] = []
         status_message: str | None = None
         card_image_urls: dict[str, str] = {}
-        has_query = bool(controls.name or controls.oracle)
+        has_query = bool(controls.name or controls.oracle or controls.semantic)
         if settings.database_path.exists() and has_query:
             matches, status_message = _search_results(controls)
             card_image_urls = _match_image_urls(matches)

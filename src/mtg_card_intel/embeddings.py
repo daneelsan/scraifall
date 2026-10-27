@@ -7,9 +7,14 @@ from time import perf_counter
 from typing import Any
 
 from .config import Settings, get_settings
-from .index_state import mark_text_index_fresh
+from .index_state import mark_text_index_fresh, utcnow_iso
 from .normalize import build_embedding_text
 from .types import IndexReport
+
+DEFAULT_LOCAL_EMBEDDING_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
+_LOCAL_PROVIDER_CACHE: dict[str, "LocalEmbeddingProvider"] = {}
+_LOCAL_MODEL_CACHE: dict[str, Any] = {}
+_LOCAL_MODEL_LOADED_AT: dict[str, str] = {}
 
 
 class EmbeddingProvider(ABC):
@@ -35,7 +40,7 @@ class LocalEmbeddingProvider(EmbeddingProvider):
 
     name = "local"
 
-    def __init__(self, model_name: str = "paraphrase-multilingual-MiniLM-L12-v2"):
+    def __init__(self, model_name: str = DEFAULT_LOCAL_EMBEDDING_MODEL):
         self.model_name = model_name
         self._model = None
 
@@ -44,6 +49,10 @@ class LocalEmbeddingProvider(EmbeddingProvider):
         """Lazily load and cache the sentence-transformers model."""
 
         if self._model is None:
+            cached_model = _LOCAL_MODEL_CACHE.get(self.model_name)
+            if cached_model is not None:
+                self._model = cached_model
+                return self._model
             try:
                 from sentence_transformers import SentenceTransformer
             except ImportError as exc:
@@ -51,6 +60,8 @@ class LocalEmbeddingProvider(EmbeddingProvider):
                     "sentence-transformers is required for LocalEmbeddingProvider"
                 ) from exc
             self._model = SentenceTransformer(self.model_name)
+            _LOCAL_MODEL_CACHE[self.model_name] = self._model
+            _LOCAL_MODEL_LOADED_AT.setdefault(self.model_name, utcnow_iso())
         return self._model
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -94,7 +105,9 @@ def resolve_provider(
     """Resolve a provider name or object into an embedding provider instance."""
 
     if provider is None or provider == "local":
-        return LocalEmbeddingProvider()
+        if "local" not in _LOCAL_PROVIDER_CACHE:
+            _LOCAL_PROVIDER_CACHE["local"] = LocalEmbeddingProvider()
+        return _LOCAL_PROVIDER_CACHE["local"]
     if provider == "remote":
         return RemoteEmbeddingProvider()
     if isinstance(provider, EmbeddingProvider):
@@ -279,12 +292,27 @@ def semantic_query(
     settings = settings or get_settings()
     collection = get_text_collection(provider=provider, settings=settings)
     embedding_provider = resolve_provider(provider)
-
-    if (
-        hasattr(collection, "_embedding_function")
-        and getattr(collection, "_embedding_function", None) is not None
-    ):
-        return collection.query(query_texts=[query], n_results=top_k)
-
     query_embedding = embedding_provider.embed_query(query)
     return collection.query(query_embeddings=[query_embedding], n_results=top_k)
+
+
+def get_embedding_runtime_status(
+    provider: str | EmbeddingProvider | None = "local",
+) -> dict[str, Any]:
+    """Return lightweight runtime status for the configured embedding provider."""
+
+    embedding_provider = resolve_provider(provider)
+    if isinstance(embedding_provider, LocalEmbeddingProvider):
+        loaded_at = _LOCAL_MODEL_LOADED_AT.get(embedding_provider.model_name)
+        return {
+            "provider": embedding_provider.name,
+            "model_name": embedding_provider.model_name,
+            "model_loaded": loaded_at is not None,
+            "loaded_at": loaded_at,
+        }
+    return {
+        "provider": embedding_provider.name,
+        "model_name": None,
+        "model_loaded": False,
+        "loaded_at": None,
+    }

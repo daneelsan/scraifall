@@ -1,25 +1,42 @@
 <form class="search-form stacked-form" method="get" action="/search" aria-describedby="search-help">
   <div class="primary-search-row">
-    <input
-      id="name"
-      name="name"
-      type="search"
-      placeholder="Search by card name — e.g. Lightning Bolt"
-      value="{{ controls.name }}"
-    />
-    <button type="submit">Search</button>
+    <div class="search-combo-bar">
+      <label class="sr-only" for="query_mode">Search mode</label>
+      <select id="query_mode" name="query_mode" class="query-mode-select" aria-label="Search mode">
+        <option value="name" {% if controls.query_mode == "name" %}selected{% endif %}>Name</option>
+        <option value="oracle" {% if controls.query_mode == "oracle" %}selected{% endif %}>Oracle</option>
+        <option value="semantic" {% if controls.query_mode == "semantic" %}selected{% endif %}>Concept</option>
+      </select>
+      <label class="sr-only" for="query">Search query</label>
+      <input
+        id="query"
+        name="query"
+        type="search"
+        aria-label="Search query"
+        {% if controls.query_mode == "oracle" %}
+        placeholder="Exact words on the card — e.g. destroy target creature"
+        {% elif controls.query_mode == "semantic" %}
+        placeholder="Same idea, different wording — e.g. kill any monster"
+        {% else %}
+        placeholder="Search by card name — e.g. Lightning Bolt"
+        {% endif %}
+        value="{{ controls.query }}"
+      />
+    </div>
+    <button type="submit" data-search-submit>Search</button>
   </div>
 
-  <label class="field-group">
-    <span>Oracle text</span>
-    <input
-      id="oracle"
-      name="oracle"
-      type="search"
-      placeholder="Or search by Oracle text — e.g. destroy target creature"
-      value="{{ controls.oracle }}"
-    />
-  </label>
+  <p class="search-mode-hint help-text" data-search-mode-hint>
+    {% if controls.query_mode == "oracle" %}
+    Oracle: exact words from the rules text.
+    {% elif controls.query_mode == "semantic" %}
+    Concept: similar meaning, even with different wording.
+    {% else %}
+    Name: direct lookup by card title.
+    {% endif %}
+  </p>
+
+  <p class="search-loading-note" data-search-loading hidden aria-live="polite"></p>
 
   <div class="field-group set-filter-group">
     <span>Sets</span>
@@ -51,28 +68,42 @@
   </div>
 
   <fieldset class="control-group">
-    <legend>Playground controls</legend>
+    <legend>Filters</legend>
 
     <div class="controls-grid">
+      <label class="toggle-field fuzzy-name-field" data-fuzzy-field {% if controls.query_mode != "name" %}hidden{% endif %}>
+        <input
+          type="checkbox"
+          name="fuzzy_name"
+          value="1"
+          data-fuzzy-name
+          {% if controls.fuzzy_name %}checked{% endif %}
+          {% if controls.query_mode != "name" %}disabled{% endif %}
+        />
+        <span>Use fuzzy fallback for name typos</span>
+      </label>
+
+      <label class="toggle-field">
+        <input type="checkbox" name="has_image_only" value="1" {% if controls.has_image_only %}checked{% endif %} />
+        <span>Only show cards with cached local images</span>
+      </label>
+
+    </div>
+  </fieldset>
+
+  <details class="control-group advanced-controls">
+    <summary>Advanced</summary>
+
+    <div class="controls-grid advanced-controls-grid">
       <label class="field-group field-group-compact">
         <span>Top results</span>
         <input id="top_k" name="top_k" type="number" min="1" max="20" value="{{ controls.top_k }}" />
       </label>
 
       <label class="toggle-field">
-        <input type="checkbox" name="fuzzy_name" value="1" {% if controls.fuzzy_name %}checked{% endif %} />
-        <span>Use fuzzy fallback for name typos</span>
-      </label>
-
-      <label class="toggle-field">
-        <input type="checkbox" name="has_image_only" value="1" {% if controls.has_image_only %}checked{% endif %} />
-        <span>Only show cards with cached image metadata</span>
-      </label>
-
-      <label class="toggle-field">
         <input type="checkbox" name="show_explanations" value="1" {% if controls.show_explanations %}checked{% endif %} />
-        <span>Show debug explanations for each match</span>
+        <span>Show match details</span>
       </label>
     </div>
-  </fieldset>
+  </details>
 </form>
