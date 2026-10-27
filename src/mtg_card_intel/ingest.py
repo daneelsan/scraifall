@@ -210,15 +210,20 @@ def iter_bulk_cards(local_gzip_path: Path) -> Iterable[dict[str, Any]]:
 
 
 def image_records_for_card(
-    card: dict[str, Any], default_image_version: str
+    card: dict[str, Any],
+    default_image_version: str,
+    stored_image_versions: tuple[str, ...],
 ) -> list[dict[str, Any]]:
     """Build image-cache rows for the card root image and any face images."""
 
     records: list[dict[str, Any]] = []
     image_status = card.get("image_status", "missing")
+    allowed_versions = set(stored_image_versions)
     top_level_image_uris = card.get("image_uris") or {}
     if top_level_image_uris:
         for version, remote_url in top_level_image_uris.items():
+            if version not in allowed_versions:
+                continue
             records.append(
                 {
                     "image_id": f"{card['id']}:root:{version}",
@@ -233,6 +238,8 @@ def image_records_for_card(
     for index, face in enumerate(card.get("card_faces") or []):
         face_uris = face.get("image_uris") or {}
         for version, remote_url in face_uris.items():
+            if version not in allowed_versions:
+                continue
             records.append(
                 {
                     "image_id": f"{card['id']}:{index}:{version}",
@@ -244,7 +251,9 @@ def image_records_for_card(
                     "status": "pending" if remote_url else image_status,
                 }
             )
-    if not any(record["image_version"] == default_image_version for record in records):
+    if default_image_version in allowed_versions and not any(
+        record["image_version"] == default_image_version for record in records
+    ):
         records.append(
             {
                 "image_id": f"{card['id']}:root:{default_image_version}",
@@ -321,7 +330,11 @@ def normalize_card(
             }
         )
 
-    images = image_records_for_card(card, settings.default_image_version)
+    images = image_records_for_card(
+        card,
+        settings.default_image_version,
+        settings.stored_image_versions,
+    )
     return record, faces, images
 
 

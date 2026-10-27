@@ -8,7 +8,7 @@ from unittest.mock import patch
 from mtg_card_intel.config import Settings, configure_settings
 from mtg_card_intel.embeddings import EmbeddingProvider
 from mtg_card_intel.index_state import mark_text_index_stale
-from mtg_card_intel.normalize import build_search_text
+from mtg_card_intel.normalize import build_embedding_text, build_search_text
 from mtg_card_intel.retrieval import (
     by_hybrid,
     by_name,
@@ -235,6 +235,41 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(hybrid[0].card.name, "Murder")
         self.assertEqual(hybrid[0].card.released_at, "2012-07-13")
         self.assertEqual(len({match.card.oracle_id for match in hybrid}), len(hybrid))
+
+    def test_build_embedding_text_adds_structured_annotations(self):
+        text = build_embedding_text(
+            {
+                "name": "Murder",
+                "type_line": "Instant",
+                "oracle_text": "Destroy target creature.",
+                "keywords": [],
+                "colors": ["B"],
+                "color_identity": ["B"],
+                "mana_cost": "{1}{B}{B}",
+                "cmc": 3,
+            }
+        )
+
+        self.assertIn("name: Murder", text)
+        self.assertIn("type: Instant", text)
+        self.assertIn("oracle: Destroy target creature.", text)
+        self.assertIn("mechanics: removal", text)
+        self.assertIn("targets: creature", text)
+        self.assertIn("mana value: 3", text)
+
+    def test_text_index_stores_structured_embedding_documents(self):
+        fake_client = FakeClient()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            from mtg_card_intel.retrieval import build_text_index
+
+            provider = FakeProvider()
+            build_text_index(provider=provider, rebuild=True, settings=self.settings)
+
+        murder_doc = fake_client.collection.docs["murder-old"]
+        healer_doc = fake_client.collection.docs["healer"]
+        self.assertIn("mechanics: removal", murder_doc)
+        self.assertIn("targets: creature", murder_doc)
+        self.assertIn("mechanics: lifegain", healer_doc)
 
     def test_literal_oracle_text_query_uses_lexical_path(self):
         matches = find_cards(oracle="destroy target creature", top_k=5, settings=self.settings)

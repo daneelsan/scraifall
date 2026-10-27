@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
@@ -27,6 +27,7 @@ class Settings:
     bulk_manifest_url: str = DEFAULT_BULK_MANIFEST_URL
     default_bulk_type: str = "default_cards"
     default_image_version: str = "art_crop"
+    stored_image_versions: tuple[str, ...] = field(default_factory=lambda: ("normal", "art_crop"))
     semantic_score_threshold: float = 0.42
     text_collection_name: str = DEFAULT_TEXT_COLLECTION
     art_collection_name: str = DEFAULT_ART_COLLECTION

@@ -143,6 +143,11 @@ class IngestTests(unittest.TestCase):
         self.assertFalse(report.downloaded)
         self.assertTrue(report.rebuilt_database)
         self.assertTrue(report.semantic_index_stale)
+        with connect(self.settings.database_path) as conn:
+            image_versions = {
+                row[0] for row in conn.execute("SELECT DISTINCT image_version FROM images")
+            }
+        self.assertEqual(image_versions, {"art_crop", "normal"})
 
     def test_sync_bulk_data_skips_when_manifest_unchanged(self):
         bulk_path = self._write_bulk_file()
