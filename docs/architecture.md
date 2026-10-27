@@ -1,0 +1,751 @@
+# ScrAIFall Architecture Guide
+
+This document explains the whole system from the ground up and describes how the project works end to end.
+
+It is intentionally broader and more detailed than the main `README.md`.
+
+## 1. What this project is
+
+ScrAIFall is a local-first Magic: The Gathering card intelligence system built on top of:
+
+- Scryfall bulk data
+- a local SQLite database
+- optional local image caching
+- optional semantic indexing with ChromaDB
+- a Python package named `mtg_card_intel`
+- a small FastAPI + Jinja web UI
+
+At a high level, the project does four things:
+
+1. downloads and normalizes card data from Scryfall
+2. stores the searchable card corpus locally
+3. exposes retrieval APIs for lexical and semantic search
+4. provides user-facing interfaces through notebooks and now a web app
+
+---
+
+## 2. Mental model
+
+The project is easiest to understand as four layers:
+
+1. **Ingestion layer**
+   - fetches bulk data
+   - parses and normalizes cards
+   - caches image metadata and optionally images
+
+2. **Storage layer**
+   - persists cards, faces, images, sync runs, and tags in SQLite
+   - persists semantic vectors in ChromaDB
+
+3. **Retrieval layer**
+   - exact / partial name search
+   - FTS lexical search
+   - semantic search
+   - hybrid search
+
+4. **Interface layer**
+   - notebooks
+   - Python API
+   - FastAPI web app
+
+---
+
+## 3. End-to-end system overview
+
+```mermaid
+flowchart TD
+    A[Scryfall bulk data] --> B[ingest.py]
+    B --> C[normalize.py]
+    C --> D[(SQLite)]
+    C --> E[data/images]
+    D --> F[retrieval.py]
+    D --> G[embeddings.py]
+    G --> H[(ChromaDB)]
+    H --> F
+    F --> I[Python API]
+    F --> J[Notebooks]
+    F --> K[FastAPI web app]
+```
+
+The important idea is that there is **one backend package** and **multiple interfaces** on top of it.
+
+The notebooks and the web app do not implement their own search systems. They call the same package functions.
+
+---
+
+## 4. Repository structure
+
+```mermaid
+flowchart TD
+    ROOT[scraifall/] --> SRC[src/mtg_card_intel]
+    ROOT --> NOTEBOOKS[notebooks/]
+    ROOT --> TESTS[tests/]
+    ROOT --> DATA[data/]
+    ROOT --> DOCS[docs/]
+    ROOT --> README[README.md]
+    ROOT --> PYPROJECT[pyproject.toml]
+
+    SRC --> CONFIG[config.py]
+    SRC --> INGEST[ingest.py]
+    SRC --> NORMALIZE[normalize.py]
+    SRC --> STORAGE[storage.py]
+    SRC --> EMBEDDINGS[embeddings.py]
+    SRC --> RETRIEVAL[retrieval.py]
+    SRC --> TYPES[types.py]
+    SRC --> INDEX_STATE[index_state.py]
+    SRC --> WEB[web/]
+```
+
+### Key directories
+
+- `src/mtg_card_intel/`
+  - the reusable backend package
+- `src/mtg_card_intel/web/`
+  - the web app layer
+- `notebooks/`
+  - exploratory and teaching-oriented workflows
+- `tests/`
+  - unit and integration-style tests for package and web behavior
+- `data/`
+  - runtime local data
+- `docs/`
+  - longer-form project documentation
+
+---
+
+## 5. Configuration and local paths
+
+The configuration object lives in `src/mtg_card_intel/config.py`.
+
+Its main job is to define where data lives locally.
+
+Important paths include:
+
+- `data/raw/`
+  - downloaded Scryfall bulk files
+- `data/mtg_cards.sqlite3`
+  - main SQLite database
+- `data/chroma/`
+  - persisted vector database files
+- `data/images/`
+  - cached image files
+- `data/benchmarks/example_queries.json`
+  - benchmark/evaluation input
+- `data/text_index_state.json`
+  - semantic index freshness state
+
+### Configuration flow
+
+```mermaid
+flowchart LR
+    A[get_settings] --> B[Settings object]
+    B --> C[data_dir]
+    B --> D[database_path]
+    B --> E[chroma_dir]
+    B --> F[images_dir]
+    B --> G[raw_dir]
+```
+
+The system is designed to run locally by default, with minimal external infrastructure.
+
+### Current storage footprint
+
+On the current local machine state for this repository, the `data/` directory is approximately:
+
+- `data/` — `1.2G`
+- `data/mtg_cards.sqlite3` — `667M`
+- `data/chroma/` — `488M`
+- `data/raw/default_cards.jsonl.gz` — `76M`
+- `data/images/` — `11M`
+- `data/benchmarks/` — effectively negligible right now
+- `data/text_index_state.json` — effectively negligible right now
+
+These numbers are **snapshots**, not guarantees. They change as the project:
+
+- syncs a newer Scryfall bulk export
+- rebuilds or switches semantic indexes
+- caches more card images
+- adds future tag, benchmark, or derived datasets
+
+### Why the sizes look like this
+
+- The compressed Scryfall bulk file is relatively small because it is a gzipped JSONL archive.
+- The SQLite database is much larger because it stores normalized rows, FTS content, and local metadata.
+- ChromaDB is also large because embeddings and collection data are persisted on disk.
+- The image cache is currently small because only a limited subset of images has been downloaded.
+
+### Rule of thumb
+
+If the project only syncs data and does not build vectors or cache many images, disk usage stays much smaller.
+The two biggest storage drivers right now are:
+
+1. `data/mtg_cards.sqlite3`
+2. `data/chroma/`
+
+---
+
+## 6. Ingestion pipeline
+
+The ingestion code lives mainly in `src/mtg_card_intel/ingest.py`.
+
+### What ingestion does
+
+- fetch the Scryfall bulk manifest
+- pick a bulk dataset such as `default_cards`
+- download the `.jsonl.gz` file if necessary
+- stream through card records line by line
+- normalize each card into local records
+- replace the local SQLite tables
+- mark the semantic index as stale
+
+### Bulk sync flow
+
+```mermaid
+flowchart TD
+    A[sync_bulk_data] --> B[Fetch bulk manifest]
+    B --> C{Local bulk file exists?}
+    C -- yes --> D[Reuse local file]
+    C -- no --> E[Download new bulk]
+    D --> F[Stream parse jsonl.gz]
+    E --> F
+    F --> G[normalize_card]
+    G --> H[cards rows]
+    G --> I[card_faces rows]
+    G --> J[images rows]
+    H --> K[replace_cards in SQLite]
+    I --> K
+    J --> K
+    K --> L[rebuild FTS]
+    L --> M[mark text index stale]
+```
+
+### Why it streams instead of loading everything
+
+Scryfall bulk files are large. The code reads them incrementally, which is more memory efficient and more robust.
+
+### Why SQLite is fully replaced on sync
+
+The project currently treats a bulk sync as a full refresh of the local canonical dataset rather than doing complicated row-by-row merges.
+
+That keeps the logic easier to reason about.
+
+---
+
+## 7. Normalization
+
+Normalization lives in `src/mtg_card_intel/normalize.py` and parts of `src/mtg_card_intel/ingest.py`.
+
+Its job is to transform raw Scryfall card objects into the local shape that the rest of the project uses.
+
+### Normalized concepts
+
+- `cards`
+  - one main row per stored card object
+- `card_faces`
+  - one row per face for multi-face cards
+- `images`
+  - one row per image version per card or face
+- `search_text`
+  - prebuilt lexical text for FTS and indexing
+- `embedding_text`
+  - derived composite text used for semantic indexing
+
+### Why normalize early
+
+Because retrieval becomes much simpler if the search system works against a stable local schema instead of raw Scryfall JSON.
+
+---
+
+## 8. SQLite data model
+
+The SQLite storage layer lives in `src/mtg_card_intel/storage.py`.
+
+This is the local source of truth.
+
+### Main tables
+
+```mermaid
+erDiagram
+    cards ||--o{ card_faces : has
+    cards ||--o{ images : has
+    cards ||--o{ art_tags : tagged_with
+    cards ||--o{ oracle_tags : tagged_with
+    bulk_sync_runs {
+        int id
+        string bulk_type
+        string updated_at
+        string local_path
+        string status
+    }
+    cards {
+        string scryfall_id
+        string oracle_id
+        string name
+        string mana_cost
+        float cmc
+        string type_line
+        string oracle_text
+        string search_text
+        string set_code
+        string rarity
+        string released_at
+        int has_image
+    }
+    card_faces {
+        string card_id
+        int face_index
+        string name
+        string oracle_text
+    }
+    images {
+        string image_id
+        string card_id
+        string image_version
+        string remote_url
+        string local_path
+        string status
+    }
+```
+
+### Additional important storage features
+
+- `bulk_sync_runs`
+  - keeps audit/history of bulk sync operations
+- `cards_fts`
+  - FTS5 virtual table for lexical search
+
+### Why SQLite works well here
+
+- no external DB server needed
+- great for local notebooks and experimentation
+- easy to inspect manually
+- good enough for this project scale
+
+---
+
+## 9. Lexical search and FTS
+
+Lexical retrieval is primarily handled in `src/mtg_card_intel/retrieval.py` using SQLite storage helpers from `src/mtg_card_intel/storage.py`.
+
+There are a few different search styles.
+
+### A. Name lookup
+
+Used by:
+
+- `find_card_by_name(...)`
+- `find_cards(name=...)`
+
+Behavior:
+
+- exact name lookup first
+- partial name search next
+- optional fuzzy fallback if explicitly enabled
+
+### B. Oracle lexical search
+
+Used by:
+
+- `find_cards(oracle=...)`
+
+Behavior:
+
+- queries the `cards_fts` table
+- matches literal text against name/oracle/type/search_text fields
+
+### FTS flow
+
+```mermaid
+flowchart LR
+    A[User query] --> B[find_cards oracle=...]
+    B --> C[storage.search_fts]
+    C --> D[cards_fts MATCH query]
+    D --> E[SQLite BM25 ranking]
+    E --> F[CardMatch list]
+```
+
+### Why FTS matters
+
+Even with embeddings, lexical search remains useful because:
+
+- it is fast
+- it is explainable
+- it is precise for exact phrases
+- it is a strong baseline for debugging
+
+---
+
+## 10. Semantic indexing and vector search
+
+Semantic code lives in `src/mtg_card_intel/embeddings.py` and integrates with `src/mtg_card_intel/retrieval.py`.
+
+### Main ideas
+
+- each card gets an embedding text
+- embeddings are stored in persistent ChromaDB
+- search compares a query embedding to stored card embeddings
+
+### Semantic flow
+
+```mermaid
+flowchart TD
+    A[build_text_index] --> B[read cards from SQLite]
+    B --> C[build embedding text]
+    C --> D[embed in batches]
+    D --> E[store in ChromaDB]
+
+    F[semantic query] --> G[embed query]
+    G --> H[query Chroma collection]
+    H --> I[distances and ids]
+    I --> J[map back to CardRecord]
+```
+
+### Why there is an index-state file
+
+The project tracks whether the semantic index is fresh relative to the latest bulk sync.
+
+That state lives in `data/text_index_state.json`.
+
+This allows:
+
+- `build_text_index(rebuild=True)` for explicit rebuilds
+- `ensure_text_index()` when rebuilding should happen only if needed
+
+### Why semantic search is separate from lexical search
+
+Because these are different retrieval modes:
+
+- lexical search finds exact words and phrases
+- semantic search finds conceptual similarity
+
+They answer different types of questions.
+
+---
+
+## 11. Retrieval API
+
+The main public retrieval surface lives in `src/mtg_card_intel/retrieval.py`.
+
+### Main exported functions
+
+- `find_card_by_name(name, fuzzy=True)`
+- `find_cards(...)`
+- `build_text_index(...)`
+- `ensure_text_index(...)`
+- `find_cards_by_art_tag(...)`
+
+### `find_cards(...)` is the central API
+
+It supports structured usage like:
+
+- `find_cards(name="Lightning Bolt")`
+- `find_cards(oracle="destroy target creature")`
+- `find_cards(oracle_semantic="kill any monster")`
+- `find_cards(colors=["B"], mv=3)`
+
+### Retrieval dispatch flow
+
+```mermaid
+flowchart TD
+    A[find_cards] --> B{Which selector is set?}
+    B -- name --> C[by_name]
+    B -- oracle --> D[by_oracle_text]
+    B -- oracle_semantic --> E[by_text_semantics]
+    B -- filters only --> F[by_filters]
+```
+
+### Deduplication
+
+Results are grouped by `oracle_id` when possible and prefer the earliest printing.
+
+This is why the system usually returns one representative printing rather than many reprints of the same card text.
+
+---
+
+## 12. Images
+
+The current project has two image-related pieces:
+
+1. **image metadata in SQLite**
+2. **optional local binary image cache**
+
+### Current state
+
+- image rows are generated during ingestion
+- `cache_images(...)` can download actual files to `data/images/`
+- the web app currently only uses `has_image` metadata and placeholders
+- by default, only the `normal` and `art_crop` image variants are persisted in SQLite metadata
+
+### Why only `normal` and `art_crop`
+
+Scryfall exposes several image variants, but storing metadata for every single one creates a lot of
+rows and index overhead in SQLite. This project now keeps only:
+
+- `normal`
+- `art_crop`
+
+That is a practical default because:
+
+- `normal` is useful for card inspection and future detail-page rendering
+- `art_crop` is useful for art-focused and future visual-search workflows
+- the database stays smaller than if it stored every Scryfall image variant
+
+### Future state
+
+The likely next step is to show the actual locally cached card art on the detail page and results page when present.
+
+---
+
+## 13. Tags and future visual search
+
+The schema includes `art_tags` and `oracle_tags`, but real production tag ingestion is not fully implemented yet.
+
+That means:
+
+- the tables exist
+- the retrieval API exists for art tags
+- the real pipeline for populating those tags is still incomplete
+
+This is why notebook 05 is still partial.
+
+### Planned visual-search progression
+
+1. art-tag based retrieval
+2. image embedding / CLIP-style retrieval
+3. natural language image queries
+
+---
+
+## 14. Web app architecture
+
+The web app lives in `src/mtg_card_intel/web/`.
+
+### Web stack
+
+- **FastAPI**
+  - HTTP routing and request handling
+- **Jinja**
+  - server-side HTML templates
+- **plain CSS**
+  - no JS framework or frontend build step yet
+
+### Why this stack was chosen
+
+Because it is simple, local-friendly, and lets the backend stay in Python.
+
+### Current routes
+
+- `/`
+  - landing page and search playground
+- `/search`
+  - dedicated search results page
+- `/cards/{scryfall_id}`
+  - card detail page
+- `/health`
+  - JSON health route
+
+### Web request flow
+
+```mermaid
+flowchart TD
+    A[Browser request] --> B[FastAPI route]
+    B --> C[Parse query params into SearchControls]
+    C --> D[Call mtg_card_intel retrieval functions]
+    D --> E[Build template context]
+    E --> F[Jinja template renders HTML]
+    F --> G[Browser receives page]
+```
+
+### Important files
+
+- `src/mtg_card_intel/web/app.py`
+  - routes and controller logic
+- `src/mtg_card_intel/web/templates/base.html`
+  - shared page layout
+- `src/mtg_card_intel/web/templates/_search_form.html`
+  - shared search form partial
+- `src/mtg_card_intel/web/templates/_search_results.html`
+  - shared result list partial
+- `src/mtg_card_intel/web/templates/search.html`
+  - dedicated search page
+- `src/mtg_card_intel/web/templates/card_detail.html`
+  - first detail page
+
+---
+
+## 15. How the landing page differs from the search page
+
+This is an intentional split.
+
+### `/`
+
+Purpose:
+
+- project entry point
+- control playground
+- status/info page
+
+### `/search`
+
+Purpose:
+
+- actual results page
+- bookmarkable search URL
+- reusable route for future richer query behavior
+
+This split makes the web app easier to evolve.
+
+---
+
+## 16. Card detail page flow
+
+The detail route works like this:
+
+```mermaid
+flowchart LR
+    A[/cards/{id}] --> B[FastAPI route]
+    B --> C[SQLiteStore.fetch_card_by_id]
+    C --> D{Found?}
+    D -- yes --> E[Render card_detail.html]
+    D -- no --> F[Render card_not_found.html with 404]
+```
+
+This is deliberately simple and useful as a first vertical slice.
+
+---
+
+## 17. Testing strategy
+
+The test suite lives in `tests/`.
+
+### Main test groups
+
+- `tests/test_ingest.py`
+  - sync behavior
+  - image cache behavior
+  - progress logging behavior
+- `tests/test_retrieval.py`
+  - name search
+  - lexical search
+  - semantic search
+  - hybrid search
+  - deduplication
+- `tests/test_web.py`
+  - landing page
+  - search page
+  - fuzzy search flow
+  - filters
+  - card detail page
+  - missing card 404
+
+### Testing philosophy
+
+The tests seed temporary local data and verify behavior without needing a real production database.
+
+This keeps test runs fast and deterministic.
+
+---
+
+## 18. What happens when you run typical commands
+
+### `sync_bulk_data(verbose=True)`
+
+```mermaid
+flowchart TD
+    A[sync_bulk_data] --> B[bulk manifest]
+    B --> C[local bulk reuse or download]
+    C --> D[normalize cards]
+    D --> E[replace SQLite data]
+    E --> F[mark semantic index stale]
+```
+
+### `ensure_text_index()`
+
+```mermaid
+flowchart TD
+    A[ensure_text_index] --> B[read text_index_state.json]
+    B --> C{fresh?}
+    C -- yes --> D[skip rebuild]
+    C -- no --> E[build_text_index]
+```
+
+### `find_cards(name="Lightning Bolt")`
+
+```mermaid
+flowchart TD
+    A[find_cards name=...] --> B[by_name]
+    B --> C[exact match]
+    C --> D[partial match candidates]
+    D --> E[dedupe by oracle_id]
+    E --> F[return CardMatch list]
+```
+
+---
+
+## 19. Current limitations
+
+These are important for understanding the current state honestly.
+
+### Implemented well enough now
+
+- bulk sync
+- local SQLite source of truth
+- FTS lexical search
+- semantic text indexing
+- notebook workflows
+- web landing page
+- dedicated search page
+- card detail page
+
+### Still partial or future-facing
+
+- full art-tag ingestion pipeline
+- image-based semantic retrieval
+- richer Scryfall-like query parser
+- Oracle and semantic search controls in the web UI
+- rulings/combo assistant/chatbot workflow
+- richer actual card image rendering in the UI
+
+---
+
+## 20. Recommended way to read the code
+
+For a deep code-reading pass, this order works well:
+
+1. `src/mtg_card_intel/config.py`
+2. `src/mtg_card_intel/types.py`
+3. `src/mtg_card_intel/normalize.py`
+4. `src/mtg_card_intel/storage.py`
+5. `src/mtg_card_intel/ingest.py`
+6. `src/mtg_card_intel/retrieval.py`
+7. `src/mtg_card_intel/embeddings.py`
+8. `src/mtg_card_intel/web/app.py`
+9. `src/mtg_card_intel/web/templates/`
+10. `tests/`
+
+That order goes from foundational concepts to user-facing behavior.
+
+---
+
+## 21. Suggested next milestones
+
+### Near-term web milestones
+
+1. render actual cached images when available
+2. add `oracle=` search to `/search`
+3. add `oracle_semantic=` search to `/search`
+4. add structured filters such as color and mana value
+5. optionally add HTMX for smoother interactions
+
+### Longer-term product milestones
+
+1. rulings-oriented assistant
+2. combo discovery workflows
+3. image understanding
+4. richer evaluation benchmarks
+
+---
+
+## 22. Summary in one paragraph
+
+ScrAIFall is a local-first MTG intelligence stack where Scryfall bulk data is normalized into SQLite, optionally indexed semantically in ChromaDB, queried through a reusable Python retrieval layer, and surfaced through notebooks and a growing FastAPI web UI. The most important design choice is that there is one shared backend package and multiple interfaces on top of it, which keeps the system understandable and avoids duplicate logic.

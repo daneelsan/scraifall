@@ -1,6 +1,6 @@
-# Scraifall
+# ScrAIFall
 
-Scraifall is a notebook-driven Magic: The Gathering card intelligence project built on Scryfall bulk data. The reusable Python package published inside this repository is named `mtg-card-intel`, and its import path is `mtg_card_intel`.
+ScrAIFall is a notebook-driven Magic: The Gathering card intelligence project built on Scryfall bulk data. The reusable Python package published inside this repository is still named `mtg-card-intel`, and its import path remains `mtg_card_intel`.
 
 ## Relevant links
 
@@ -9,6 +9,7 @@ Scraifall is a notebook-driven Magic: The Gathering card intelligence project bu
 - [Scryfall card objects](https://scryfall.com/docs/api/cards)
 - [Scryfall image handling](https://scryfall.com/docs/api/images)
 - [Scryfall tag references](https://scryfall.com/docs/api/tags)
+- [`docs/architecture.md`](docs/architecture.md)
 - [uv documentation](https://docs.astral.sh/uv/)
 - [ChromaDB documentation](https://docs.trychroma.com/)
 - [Sentence Transformers documentation](https://www.sbert.net/)
@@ -18,8 +19,8 @@ Scraifall is a notebook-driven Magic: The Gathering card intelligence project bu
 - Scraifall uses Scryfall bulk data and Scryfall-hosted card image URLs as its upstream source.
 - Card data and imagery remain subject to Scryfall's API rules and the broader Wizards Fan Content context described in the Scryfall documentation.
 - This project should not imply endorsement by Scryfall and should not simply repackage or proxy Scryfall data without adding original value.
-- If you build a UI on top of this project, do not paywall raw Scryfall-derived access.
-- If you display `art_crop` images, make sure the same interface also presents artist and copyright attribution or shows the full card image elsewhere in that interface.
+- Any UI built on top of this project should not paywall raw Scryfall-derived access.
+- Any interface that displays `art_crop` images should also present artist and copyright attribution or show the full card image elsewhere in that interface.
 - Local image caching in `data/images/` is for application and research workflows inside this project; caching does not change the underlying usage restrictions.
 
 ## What it does
@@ -29,8 +30,16 @@ Scraifall is a notebook-driven Magic: The Gathering card intelligence project bu
 - Stores semantic embeddings in persistent ChromaDB.
 - Caches card images locally for later visual retrieval.
 - Exposes reusable Python functions that notebooks call.
+- Includes a Milestone-1 FastAPI + Jinja web shell for the future search UI.
+
+By default, the ingestion pipeline only persists image metadata for the `normal` and `art_crop`
+variants. That keeps the SQLite database smaller while preserving the two most useful versions for
+inspection and future visual workflows.
 
 ## Architecture
+
+For a fuller walkthrough of the whole system, including current local storage sizes for `SQLite`,
+`ChromaDB`, raw bulk files, and image cache, see [`docs/architecture.md`](docs/architecture.md).
 
 ### High-level components
 
@@ -163,6 +172,35 @@ Notes:
 - `tests/` — unit tests using local fixtures and fakes.
 - `data/` — runtime data directory for database, caches, and benchmarks.
 
+## Web UI (Milestone 1)
+
+The repository now includes a minimal server-rendered web app built with FastAPI and Jinja templates.
+It now includes a landing page, a dedicated `/search` name-query flow, a first card detail page,
+shared templates, static assets, and a health route.
+
+Run it locally:
+
+```bash
+uv run uvicorn mtg_card_intel.web.app:app --reload
+```
+
+Then open [http://127.0.0.1:8000](http://127.0.0.1:8000).
+Useful routes right now:
+
+- `/` — landing page and search playground
+- `/search` — dedicated name-search results page
+- `/cards/{scryfall_id}` — first local card detail page
+- `/health` — JSON health payload
+- `/static/app.css` — milestone-1 stylesheet
+
+You can also build the app object directly from Python:
+
+```python
+from mtg_card_intel import create_web_app
+
+app = create_web_app()
+```
+
 ## Suggested workflow
 
 1. Create a virtual environment.
@@ -224,7 +262,7 @@ report = sync_bulk_data(force_download=True)
 # Backward-compatible alias for forcing both steps.
 report = sync_bulk_data(force=True)
 
-# Silence notebook logging if you want a quieter cell.
+# Silence notebook logging for a quieter notebook cell.
 report = sync_bulk_data(verbose=False)
 ```
 
@@ -254,7 +292,7 @@ report = cache_images(image_version="art_crop", only_missing=False)
 
 ### `build_text_index`
 
-Build the persistent semantic text index in ChromaDB. It now runs in batches and prints lightweight progress by default, which is helpful because the first full run can take minutes on CPU. Use this when you explicitly want to rebuild the index.
+Build the persistent semantic text index in ChromaDB. It runs in batches and prints lightweight progress by default, which is helpful because the first full run can take minutes on CPU. This function is intended for explicit rebuilds.
 
 ```python
 from mtg_card_intel import build_text_index
@@ -269,7 +307,7 @@ Useful indexing variants:
 # Quieter notebook cell.
 index_report = build_text_index(rebuild=True, verbose=False)
 
-# Smaller batches if you want more frequent progress updates.
+# Smaller batches for more frequent progress updates.
 index_report = build_text_index(rebuild=True, batch_size=128)
 ```
 
