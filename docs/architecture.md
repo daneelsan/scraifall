@@ -477,8 +477,26 @@ The current project has three image-related pieces:
 - `cache_images(...)` remains available as a lower-level single-version helper
 - `build_image_index(...)` and `ensure_image_index(...)` index cached `art_crop` images into the `art_images` Chroma collection
 - `find_cards_by_image_query(...)` runs text-to-art concept search over that local image index
+- `uv run scraifall-setup-web --image-corpus --image-sets ...` and `--image-semantic` are the recommended reproducible setup steps outside notebooks
 - the web app renders cached local images when present and falls back to placeholders otherwise
 - by default, only the `normal` and `art_crop` image variants are persisted in SQLite metadata
+
+### Recommended setup flow
+
+For contributors or fresh environments, the most reproducible local image-search flow is:
+
+1. `uv run scraifall-setup-web`
+2. `uv run scraifall-setup-web --image-corpus --image-sets LEA,DOM`
+3. `uv run scraifall-setup-web --image-semantic --image-sets LEA,DOM`
+4. open `notebooks/06_evaluation.ipynb`
+
+The setup CLI now prints image-corpus coverage and image-index state after image-related operations.
+That summary is meant to answer a few operational questions immediately:
+
+- which set scope was prepared
+- how many `normal` and `art_crop` images are cached locally
+- which image embedding model was used
+- whether the image index is missing, fresh, or rebuilt
 
 ### Scoped image corpus
 

@@ -14,9 +14,12 @@ class CliTests(unittest.TestCase):
         self.assertFalse(args.rebuild_db)
         self.assertFalse(args.semantic)
         self.assertFalse(args.rebuild_semantic)
+        self.assertFalse(args.image_semantic)
+        self.assertFalse(args.rebuild_image_semantic)
         self.assertFalse(args.cache_images)
         self.assertFalse(args.image_corpus)
         self.assertEqual(args.image_version, "normal")
+        self.assertEqual(args.image_index_version, "art_crop")
         self.assertEqual(args.image_limit, 50)
         self.assertIsNone(args.image_sets)
         self.assertFalse(args.quiet)
@@ -45,6 +48,8 @@ class CliTests(unittest.TestCase):
             patch("mtg_card_intel.cli.ensure_text_index") as index_mock,
             patch("mtg_card_intel.cli.build_text_index") as rebuild_mock,
             patch("mtg_card_intel.cli.cache_images") as image_mock,
+            patch("mtg_card_intel.cli._print_image_cache_status") as cache_status_mock,
+            patch("mtg_card_intel.cli._print_image_index_status") as index_status_mock,
         ):
             sync_mock.return_value = SyncReport(
                 bulk_type="default_cards",
@@ -84,11 +89,15 @@ class CliTests(unittest.TestCase):
             verbose=True,
             set_codes=[],
         )
+        cache_status_mock.assert_called_once_with([])
+        index_status_mock.assert_called_once_with(image_version="art_crop", set_codes=[])
 
     def test_main_with_scoped_image_cache(self):
         with (
             patch("mtg_card_intel.cli.sync_bulk_data") as sync_mock,
             patch("mtg_card_intel.cli.cache_images") as image_mock,
+            patch("mtg_card_intel.cli._print_image_cache_status") as cache_status_mock,
+            patch("mtg_card_intel.cli._print_image_index_status") as index_status_mock,
         ):
             sync_mock.return_value = SyncReport(
                 bulk_type="default_cards",
@@ -117,11 +126,18 @@ class CliTests(unittest.TestCase):
             verbose=True,
             set_codes=["lea", "leb"],
         )
+        cache_status_mock.assert_called_once_with(["lea", "leb"])
+        index_status_mock.assert_called_once_with(
+            image_version="art_crop",
+            set_codes=["lea", "leb"],
+        )
 
     def test_main_with_image_corpus(self):
         with (
             patch("mtg_card_intel.cli.sync_bulk_data") as sync_mock,
             patch("mtg_card_intel.cli.cache_image_corpus") as corpus_mock,
+            patch("mtg_card_intel.cli._print_image_cache_status") as cache_status_mock,
+            patch("mtg_card_intel.cli._print_image_index_status") as index_status_mock,
         ):
             sync_mock.return_value = SyncReport(
                 bulk_type="default_cards",
@@ -155,6 +171,11 @@ class CliTests(unittest.TestCase):
             only_missing=True,
             verbose=True,
         )
+        cache_status_mock.assert_called_once_with(["lea", "leb"])
+        index_status_mock.assert_called_once_with(
+            image_version="art_crop",
+            set_codes=["lea", "leb"],
+        )
 
     def test_main_with_rebuild_semantic(self):
         with (
@@ -181,3 +202,86 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result, 0)
         ensure_mock.assert_not_called()
         rebuild_mock.assert_called_once_with(rebuild=True, verbose=True)
+
+    def test_main_with_image_semantic(self):
+        with (
+            patch("mtg_card_intel.cli.sync_bulk_data") as sync_mock,
+            patch("mtg_card_intel.cli.ensure_image_index") as ensure_image_mock,
+            patch("mtg_card_intel.cli.build_image_index") as build_image_mock,
+            patch("mtg_card_intel.cli._print_image_cache_status") as cache_status_mock,
+            patch("mtg_card_intel.cli._print_image_index_status") as index_status_mock,
+        ):
+            sync_mock.return_value = SyncReport(
+                bulk_type="default_cards",
+                status="completed",
+                row_count=123,
+                downloaded=False,
+                rebuilt_database=True,
+            )
+            ensure_image_mock.return_value = IndexReport(
+                provider="openai/clip-vit-base-patch32",
+                collection_name="art_images",
+                indexed_count=42,
+                rebuilt=False,
+            )
+
+            result = main(["--image-semantic", "--image-sets", "LEA,DOM"])
+
+        self.assertEqual(result, 0)
+        build_image_mock.assert_not_called()
+        ensure_image_mock.assert_called_once_with(
+            image_version="art_crop",
+            set_codes=["lea", "dom"],
+            verbose=True,
+        )
+        cache_status_mock.assert_called_once_with(["lea", "dom"])
+        index_status_mock.assert_called_once_with(
+            image_version="art_crop",
+            set_codes=["lea", "dom"],
+        )
+
+    def test_main_with_rebuild_image_semantic(self):
+        with (
+            patch("mtg_card_intel.cli.sync_bulk_data") as sync_mock,
+            patch("mtg_card_intel.cli.ensure_image_index") as ensure_image_mock,
+            patch("mtg_card_intel.cli.build_image_index") as build_image_mock,
+            patch("mtg_card_intel.cli._print_image_cache_status") as cache_status_mock,
+            patch("mtg_card_intel.cli._print_image_index_status") as index_status_mock,
+        ):
+            sync_mock.return_value = SyncReport(
+                bulk_type="default_cards",
+                status="completed",
+                row_count=123,
+                downloaded=False,
+                rebuilt_database=True,
+            )
+            build_image_mock.return_value = IndexReport(
+                provider="openai/clip-vit-base-patch32",
+                collection_name="art_images",
+                indexed_count=42,
+                rebuilt=True,
+            )
+
+            result = main(
+                [
+                    "--rebuild-image-semantic",
+                    "--image-sets",
+                    "LEA,DOM",
+                    "--image-index-version",
+                    "art_crop",
+                ]
+            )
+
+        self.assertEqual(result, 0)
+        ensure_image_mock.assert_not_called()
+        build_image_mock.assert_called_once_with(
+            image_version="art_crop",
+            set_codes=["lea", "dom"],
+            rebuild=True,
+            verbose=True,
+        )
+        cache_status_mock.assert_called_once_with(["lea", "dom"])
+        index_status_mock.assert_called_once_with(
+            image_version="art_crop",
+            set_codes=["lea", "dom"],
+        )

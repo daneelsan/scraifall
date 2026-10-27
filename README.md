@@ -204,6 +204,12 @@ uv run scraifall-setup-web --rebuild-semantic
 # Build a scoped multimodal-ready image corpus for selected sets.
 uv run scraifall-setup-web --image-corpus --image-sets LEA,LEB
 
+# Ensure the local image-concept index exists for the scoped corpus.
+uv run scraifall-setup-web --image-semantic --image-sets LEA,LEB
+
+# Force a full rebuild of the image-concept index.
+uv run scraifall-setup-web --rebuild-image-semantic --image-sets LEA,LEB
+
 # Or cache just one image variant for selected sets.
 uv run scraifall-setup-web --cache-images --image-version normal --image-sets LEA,LEB
 
@@ -216,7 +222,28 @@ Semantic setup behavior:
 - `uv run scraifall-setup-web` updates SQLite only.
 - `uv run scraifall-setup-web --semantic` checks the saved text-index state and only rebuilds ChromaDB when the semantic index is missing or stale.
 - `uv run scraifall-setup-web --rebuild-semantic` forces a full ChromaDB rebuild even if the index state looks fresh.
+- `uv run scraifall-setup-web --image-corpus --image-sets ...` caches the scoped `normal` + `art_crop` image corpus for later display and visual retrieval.
+- `uv run scraifall-setup-web --image-semantic --image-sets ...` checks the image-index state and only rebuilds the local text-to-art Chroma index when it is missing or stale.
+- `uv run scraifall-setup-web --rebuild-image-semantic --image-sets ...` forces a full image-index rebuild over the scoped local image corpus.
 - Rebuilding SQLite does not imply a forced ChromaDB rebuild; use `--rebuild-semantic` when a guaranteed semantic refresh is desired.
+
+Recommended setup flow for local image concept search:
+
+```bash
+# 1) Sync the SQLite card corpus.
+uv run scraifall-setup-web
+
+# 2) Cache a scoped offline image corpus.
+uv run scraifall-setup-web --image-corpus --image-sets LEA,DOM
+
+# 3) Ensure the text-to-art image index exists.
+uv run scraifall-setup-web --image-semantic --image-sets LEA,DOM
+
+# 4) Evaluate image retrieval in the notebook.
+uv run jupyter lab notebooks/06_evaluation.ipynb
+```
+
+The setup CLI prints a compact image-corpus and image-index status summary at the end of image-related runs, including the selected scope, cached counts, image model, and latest index completion state.
 
 Then open [http://127.0.0.1:8000](http://127.0.0.1:8000).
 Useful routes right now:
