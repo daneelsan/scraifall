@@ -13,12 +13,15 @@ from mtg_card_intel.retrieval import (
     by_hybrid,
     by_name,
     by_text_semantics,
+    build_image_index,
+    ensure_image_index,
     ensure_text_index,
     find_card_by_name,
     find_cards,
     find_cards_by_art_tag,
+    find_cards_by_image_query,
 )
-from mtg_card_intel.storage import SQLiteStore
+from mtg_card_intel.storage import SQLiteStore, connect
 
 
 class FakeCollection:
@@ -89,6 +92,88 @@ class FakeProvider(EmbeddingProvider):
 
     def embed_query(self, text):
         return [1.0, 0.0]
+
+
+class FakeImageCollection:
+    def __init__(self):
+        self.embeddings = {}
+        self.metadatas = {}
+        self.documents = {}
+        self.last_where = None
+
+    def upsert(self, ids, documents=None, metadatas=None, embeddings=None):
+        for index, image_id in enumerate(ids):
+            self.embeddings[image_id] = embeddings[index]
+            self.metadatas[image_id] = (metadatas or [{}])[index]
+            self.documents[image_id] = (documents or [""])[index]
+
+    def query(self, query_embeddings=None, n_results=10, where=None, include=None):
+        del include
+        self.last_where = where
+        query_vector = query_embeddings[0]
+        ranked = []
+        for image_id, embedding in self.embeddings.items():
+            metadata = self.metadatas.get(image_id, {})
+            if not self._matches_where(metadata, where):
+                continue
+            score = sum(float(left) * float(right) for left, right in zip(query_vector, embedding))
+            ranked.append((image_id, max(0.0, 1.0 - score), metadata))
+        ranked.sort(key=lambda item: item[1])
+        ranked = ranked[:n_results]
+        return {
+            "ids": [[image_id for image_id, _, _ in ranked]],
+            "distances": [[distance for _, distance, _ in ranked]],
+            "metadatas": [[metadata for _, _, metadata in ranked]],
+        }
+
+    def delete(self, where=None):
+        del where
+        self.embeddings.clear()
+        self.metadatas.clear()
+        self.documents.clear()
+
+    def _matches_where(self, metadata, where):
+        if where is None:
+            return True
+        if "$and" in where:
+            return all(self._matches_where(metadata, clause) for clause in where["$and"])
+        if "$or" in where:
+            return any(self._matches_where(metadata, clause) for clause in where["$or"])
+        return all(metadata.get(key) == value for key, value in where.items())
+
+
+class FakeImageClient:
+    def __init__(self):
+        self.collection = FakeImageCollection()
+
+    def get_or_create_collection(self, name, **kwargs):
+        del name, kwargs
+        return self.collection
+
+
+class FakeImageProvider:
+    name = "fake_image"
+    model_name = "fake-image-model"
+
+    def embed_images(self, paths):
+        vectors = []
+        for path in paths:
+            normalized = Path(path).name.lower()
+            if "cat" in normalized:
+                vectors.append([1.0, 0.0])
+            elif "blade" in normalized:
+                vectors.append([0.0, 1.0])
+            else:
+                vectors.append([0.5, 0.5])
+        return vectors
+
+    def embed_query(self, text):
+        normalized = text.lower()
+        if "cat" in normalized:
+            return [1.0, 0.0]
+        if "blade" in normalized or "knife" in normalized:
+            return [0.0, 1.0]
+        return [0.5, 0.5]
 
 
 class RetrievalTests(unittest.TestCase):
@@ -215,7 +300,66 @@ class RetrievalTests(unittest.TestCase):
                 "metadata": {},
             },
         ]
-        self.store.replace_cards(cards, [], [])
+        cat_image = self.settings.images_dir / "healer_cat_art_crop.jpg"
+        blade_old_image = self.settings.images_dir / "murder_old_blade_art_crop.jpg"
+        blade_new_image = self.settings.images_dir / "murder_new_blade_art_crop.jpg"
+        for image_path in [cat_image, blade_old_image, blade_new_image]:
+            image_path.parent.mkdir(parents=True, exist_ok=True)
+            image_path.write_bytes(b"fake-image-bytes")
+
+        images = [
+            {
+                "image_id": "healer-art",
+                "card_id": "healer",
+                "face_index": None,
+                "image_version": "art_crop",
+                "remote_url": "https://example.invalid/healer-art.jpg",
+                "local_path": str(cat_image),
+                "status": "downloaded",
+                "downloaded_at": "2026-10-27T00:00:00+00:00",
+            },
+            {
+                "image_id": "murder-old-art",
+                "card_id": "murder-old",
+                "face_index": None,
+                "image_version": "art_crop",
+                "remote_url": "https://example.invalid/murder-old-art.jpg",
+                "local_path": str(blade_old_image),
+                "status": "downloaded",
+                "downloaded_at": "2026-10-27T00:00:00+00:00",
+            },
+            {
+                "image_id": "murder-new-art",
+                "card_id": "murder-new",
+                "face_index": None,
+                "image_version": "art_crop",
+                "remote_url": "https://example.invalid/murder-new-art.jpg",
+                "local_path": str(blade_new_image),
+                "status": "downloaded",
+                "downloaded_at": "2026-10-27T00:00:00+00:00",
+            },
+            {
+                "image_id": "murder-new-normal",
+                "card_id": "murder-new",
+                "face_index": None,
+                "image_version": "normal",
+                "remote_url": "https://example.invalid/murder-new-normal.jpg",
+                "local_path": "",
+                "status": "missing",
+                "downloaded_at": None,
+            },
+            {
+                "image_id": "healer-art-missing",
+                "card_id": "healer",
+                "face_index": 1,
+                "image_version": "art_crop",
+                "remote_url": "https://example.invalid/healer-art-missing.jpg",
+                "local_path": "",
+                "status": "missing",
+                "downloaded_at": None,
+            },
+        ]
+        self.store.replace_cards(cards, [], images)
         self.store.upsert_tags("art", [("healer", "cat", "test")])
 
     def tearDown(self):
@@ -278,6 +422,82 @@ class RetrievalTests(unittest.TestCase):
 
         self.assertEqual(fake_client.collection.last_where, {"set_code": "10e"})
         self.assertEqual([match.card.scryfall_id for match in semantic], ["healer"])
+
+    def test_build_image_index_and_image_query_return_deduped_cards(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            report = build_image_index(
+                image_version="art_crop",
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            matches = find_cards_by_image_query(
+                "card with a cat in the art",
+                top_k=5,
+                min_score=0.2,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+
+        self.assertEqual(report.collection_name, self.settings.art_collection_name)
+        self.assertEqual(report.indexed_count, 3)
+        self.assertEqual(matches[0].card.scryfall_id, "healer")
+        self.assertEqual(matches[0].mode, "image_semantic")
+        with connect(self.settings.database_path) as conn:
+            run_row = conn.execute(
+                "SELECT indexed_count, skipped_count, failed_count FROM image_index_runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        self.assertEqual((run_row["indexed_count"], run_row["skipped_count"], run_row["failed_count"]), (3, 1, 0))
+
+    def test_image_query_pushes_set_filter_into_chroma_and_prefers_scope(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            matches = find_cards_by_image_query(
+                "blade",
+                top_k=5,
+                set_codes=["m13"],
+                min_score=0.2,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+
+        self.assertEqual(
+            fake_client.collection.last_where,
+            {"$and": [{"image_version": "art_crop"}, {"set_code": "m13"}]},
+        )
+        self.assertEqual([match.card.scryfall_id for match in matches], ["murder-old"])
+
+    def test_ensure_image_index_skips_when_index_is_fresh(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            report = ensure_image_index(
+                image_version="art_crop",
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+
+        self.assertFalse(report.rebuilt)
+        self.assertEqual(report.indexed_count, 3)
 
     def test_build_embedding_text_adds_structured_annotations(self):
         text = build_embedding_text(

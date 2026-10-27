@@ -464,16 +464,19 @@ This is why the system usually returns one representative printing rather than m
 
 ## 12. Images
 
-The current project has two image-related pieces:
+The current project has three image-related pieces:
 
 1. **image metadata in SQLite**
 2. **optional local binary image cache**
+3. **optional image embeddings in ChromaDB**
 
 ### Current state
 
 - image rows are generated during ingestion
 - `cache_image_corpus(...)` is the main workflow for building a persistent local image corpus
 - `cache_images(...)` remains available as a lower-level single-version helper
+- `build_image_index(...)` and `ensure_image_index(...)` index cached `art_crop` images into the `art_images` Chroma collection
+- `find_cards_by_image_query(...)` runs text-to-art concept search over that local image index
 - the web app renders cached local images when present and falls back to placeholders otherwise
 - by default, only the `normal` and `art_crop` image variants are persisted in SQLite metadata
 
@@ -485,7 +488,15 @@ The image workflow is intentionally narrower than the text corpus.
 - image caching is scoped to explicit `set_code` subsets
 - the resulting image files are meant to be kept for both UI rendering and future multimodal work
 
-This keeps the image dataset manageable while preserving a clean path toward image embeddings later.
+This keeps the image dataset manageable while preserving a clean path toward image embeddings.
+
+### Three-layer image design
+
+- SQLite stores image metadata, cache status, and run records
+- `data/images/` stores the actual cached binary files
+- ChromaDB stores image embeddings for text-to-art retrieval
+
+Raw image binaries are intentionally kept out of SQLite.
 
 ### Why only `normal` and `art_crop`
 
@@ -509,7 +520,7 @@ That is a practical default because:
 
 ---
 
-## 13. Tags and future visual search
+## 13. Tags and image concept search
 
 The schema includes `art_tags` and `oracle_tags`, but real production tag ingestion is not fully implemented yet.
 
@@ -519,13 +530,13 @@ That means:
 - the retrieval API exists for art tags
 - the real pipeline for populating those tags is still incomplete
 
-This is why notebook 05 is still partial.
+Notebook 05 now uses the local image corpus plus image embeddings for text-to-art retrieval, while tag ingestion remains partial.
 
 ### Planned visual-search progression
 
 1. art-tag based retrieval
-2. image embedding / CLIP-style retrieval
-3. natural language image queries
+2. text-to-art image embedding retrieval over cached `art_crop`
+3. future image-to-image or multimodal retrieval
 
 ---
 
@@ -721,7 +732,7 @@ These are important for understanding the current state honestly.
 ### Still partial or future-facing
 
 - full art-tag ingestion pipeline
-- image-based semantic retrieval
+- image-to-image retrieval
 - richer Scryfall-like query parser
 - rulings/combo assistant/chatbot workflow
 - richer image-corpus controls in the UI

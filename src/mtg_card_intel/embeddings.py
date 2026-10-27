@@ -1,4 +1,4 @@
-"""Embedding providers and ChromaDB helpers for semantic card search."""
+"""Embedding providers and ChromaDB helpers for text and image search."""
 
 from __future__ import annotations
 
@@ -6,7 +6,9 @@ from abc import ABC, abstractmethod
 from time import perf_counter
 from typing import Any
 
-from .config import Settings, get_settings
+from pathlib import Path
+
+from .config import DEFAULT_LOCAL_IMAGE_EMBEDDING_MODEL, Settings, get_settings
 from .index_state import mark_text_index_fresh, utcnow_iso
 from .normalize import build_embedding_text
 from .types import IndexReport
@@ -15,6 +17,10 @@ DEFAULT_LOCAL_EMBEDDING_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
 _LOCAL_PROVIDER_CACHE: dict[str, "LocalEmbeddingProvider"] = {}
 _LOCAL_MODEL_CACHE: dict[str, Any] = {}
 _LOCAL_MODEL_LOADED_AT: dict[str, str] = {}
+_LOCAL_IMAGE_PROVIDER_CACHE: dict[str, "LocalImageEmbeddingProvider"] = {}
+_LOCAL_IMAGE_MODEL_CACHE: dict[str, Any] = {}
+_LOCAL_IMAGE_PROCESSOR_CACHE: dict[str, Any] = {}
+_LOCAL_IMAGE_MODEL_LOADED_AT: dict[str, str] = {}
 
 
 class EmbeddingProvider(ABC):
@@ -99,6 +105,129 @@ class RemoteEmbeddingProvider(EmbeddingProvider):
         )
 
 
+class ImageEmbeddingProvider(ABC):
+    """Abstract interface for embedding cached images and text queries."""
+
+    name = "image-base"
+
+    @abstractmethod
+    def embed_images(self, paths: list[str]) -> list[list[float]]:
+        """Return one embedding vector for each local image path."""
+
+        raise NotImplementedError
+
+    @abstractmethod
+    def embed_query(self, text: str) -> list[float]:
+        """Return an embedding vector for one text query."""
+
+        raise NotImplementedError
+
+
+class LocalImageEmbeddingProvider(ImageEmbeddingProvider):
+    """Local CLIP-style provider used for text-to-image concept retrieval."""
+
+    name = "local_image"
+
+    def __init__(self, model_name: str = DEFAULT_LOCAL_IMAGE_EMBEDDING_MODEL):
+        self.model_name = model_name
+        self._model = None
+        self._processor = None
+
+    @property
+    def model(self):
+        """Lazily load and cache the local CLIP model."""
+
+        if self._model is None:
+            cached_model = _LOCAL_IMAGE_MODEL_CACHE.get(self.model_name)
+            if cached_model is not None:
+                self._model = cached_model
+                return self._model
+            try:
+                from transformers import CLIPModel
+            except ImportError as exc:
+                raise RuntimeError(
+                    "transformers is required for LocalImageEmbeddingProvider"
+                ) from exc
+            self._model = CLIPModel.from_pretrained(self.model_name)
+            self._model.eval()
+            _LOCAL_IMAGE_MODEL_CACHE[self.model_name] = self._model
+            _LOCAL_IMAGE_MODEL_LOADED_AT.setdefault(self.model_name, utcnow_iso())
+        return self._model
+
+    @property
+    def processor(self):
+        """Lazily load and cache the CLIP processor."""
+
+        if self._processor is None:
+            cached_processor = _LOCAL_IMAGE_PROCESSOR_CACHE.get(self.model_name)
+            if cached_processor is not None:
+                self._processor = cached_processor
+                return self._processor
+            try:
+                from transformers import AutoProcessor
+            except ImportError as exc:
+                raise RuntimeError(
+                    "transformers is required for LocalImageEmbeddingProvider"
+                ) from exc
+            self._processor = AutoProcessor.from_pretrained(self.model_name)
+            _LOCAL_IMAGE_PROCESSOR_CACHE[self.model_name] = self._processor
+        return self._processor
+
+    @staticmethod
+    def _normalize(vectors):
+        import torch
+
+        return torch.nn.functional.normalize(vectors, p=2, dim=-1)
+
+    @staticmethod
+    def _feature_tensor(model_output):
+        """Extract the projected feature tensor across transformers versions.
+
+        In newer ``transformers`` releases, CLIP ``get_image_features`` and
+        ``get_text_features`` return a ``BaseModelOutputWithPooling`` whose
+        ``pooler_output`` holds the projected embedding. Older releases return
+        the tensor directly.
+        """
+
+        if hasattr(model_output, "pooler_output"):
+            return model_output.pooler_output
+        return model_output
+
+    def embed_images(self, paths: list[str]) -> list[list[float]]:
+        """Embed a batch of cached local images using CLIP image features."""
+
+        try:
+            from PIL import Image
+        except ImportError as exc:
+            raise RuntimeError(
+                "Pillow is required for LocalImageEmbeddingProvider image loading"
+            ) from exc
+        import torch
+
+        images = []
+        for path in paths:
+            with Image.open(path) as image:
+                images.append(image.convert("RGB"))
+        inputs = self.processor(images=images, return_tensors="pt")
+        with torch.no_grad():
+            model_output = self.model.get_image_features(**inputs)
+        vectors = self._feature_tensor(model_output)
+        normalized = self._normalize(vectors)
+        return [list(map(float, row)) for row in normalized.cpu().tolist()]
+
+    def embed_query(self, text: str) -> list[float]:
+        """Embed one text query into the shared CLIP embedding space."""
+
+        import torch
+
+        inputs = self.processor(text=[text], return_tensors="pt", padding=True, truncation=True)
+        with torch.no_grad():
+            model_output = self.model.get_text_features(**inputs)
+        vectors = self._feature_tensor(model_output)
+        normalized = self._normalize(vectors)
+        return list(map(float, normalized[0].cpu().tolist()))
+
+
 def resolve_provider(
     provider: str | EmbeddingProvider | None = None,
 ) -> EmbeddingProvider:
@@ -113,6 +242,25 @@ def resolve_provider(
     if isinstance(provider, EmbeddingProvider):
         return provider
     raise ValueError(f"Unsupported provider: {provider}")
+
+
+def resolve_image_provider(
+    provider: str | ImageEmbeddingProvider | None = None,
+    settings: Settings | None = None,
+) -> ImageEmbeddingProvider:
+    """Resolve an image provider name or object into an embedding provider instance."""
+
+    settings = settings or get_settings()
+    if provider is None or provider == "local":
+        model_name = settings.local_image_embedding_model
+        if model_name not in _LOCAL_IMAGE_PROVIDER_CACHE:
+            _LOCAL_IMAGE_PROVIDER_CACHE[model_name] = LocalImageEmbeddingProvider(model_name)
+        return _LOCAL_IMAGE_PROVIDER_CACHE[model_name]
+    if isinstance(provider, ImageEmbeddingProvider):
+        return provider
+    if provider is not None and hasattr(provider, "embed_images") and hasattr(provider, "embed_query"):
+        return provider
+    raise ValueError(f"Unsupported image provider: {provider}")
 
 
 def get_chroma_client(settings: Settings | None = None):
@@ -153,6 +301,17 @@ def get_text_collection(
     if embedding_function is not None:
         kwargs["embedding_function"] = embedding_function
     return client.get_or_create_collection(settings.text_collection_name, **kwargs)
+
+
+def get_art_collection(settings: Settings | None = None):
+    """Return the persistent Chroma collection used for cached art-image embeddings."""
+
+    settings = settings or get_settings()
+    client = get_chroma_client(settings)
+    return client.get_or_create_collection(
+        settings.art_collection_name,
+        metadata={"hnsw:space": "cosine"},
+    )
 
 
 def _log(verbose: bool, message: str) -> None:
@@ -277,6 +436,143 @@ def build_text_index(
         collection_name=settings.text_collection_name,
         indexed_count=indexed_count,
         rebuilt=rebuild,
+    )
+
+
+def build_image_index(
+    store,
+    *,
+    image_version: str = "art_crop",
+    set_codes: list[str] | None = None,
+    rebuild: bool = False,
+    verbose: bool = True,
+    settings: Settings | None = None,
+    provider: str | ImageEmbeddingProvider | None = None,
+) -> IndexReport:
+    """Build or refresh the persistent image embedding index in Chroma."""
+
+    settings = settings or get_settings()
+    started_at = perf_counter()
+    image_provider = resolve_image_provider(provider=provider, settings=settings)
+    candidates = store.fetch_images_for_embedding(image_version=image_version, set_codes=set_codes)
+    _log(
+        verbose,
+        f"Building image index for {len(candidates)} {image_version!r} image rows with provider={image_provider.name!r}...",
+    )
+    _log(verbose, "Opening art-image Chroma collection...")
+    collection = get_art_collection(settings=settings)
+
+    if rebuild:
+        _log(verbose, "Rebuilding art-image collection from scratch...")
+        try:
+            collection.delete(where={})
+        except Exception:
+            pass
+
+    run_id = store.start_image_index_run(
+        model_name=getattr(image_provider, "model_name", image_provider.name),
+        image_version=image_version,
+        set_scope=set_codes,
+        started_at=utcnow_iso(),
+    )
+
+    indexed_count = 0
+    skipped_count = 0
+    failed_count = 0
+
+    eligible = [
+        record
+        for record in candidates
+        if record.get("status") == "downloaded" and record.get("local_path")
+    ]
+    skipped_count += len(candidates) - len(eligible)
+    _log(verbose, f"Eligible cached images: {len(eligible)}; skipped non-cached rows: {skipped_count}")
+
+    try:
+        for index, record in enumerate(eligible, start=1):
+            local_path = str(record["local_path"])
+            try:
+                embeddings = image_provider.embed_images([local_path])
+            except Exception as exc:
+                failed_count += 1
+                _log(verbose, f"Failed to embed {local_path}: {exc}")
+                continue
+
+            metadata = {
+                "card_id": record["card_id"],
+                "set_code": record.get("set_code") or "",
+                "image_version": record["image_version"],
+                "has_image": bool(record.get("has_image")),
+                "face_index": int(record["face_index"])
+                if record.get("face_index") is not None
+                else -1,
+                "name": record.get("name") or "",
+                "local_path": local_path,
+            }
+            collection.upsert(
+                ids=[record["image_id"]],
+                embeddings=embeddings,
+                metadatas=[metadata],
+                documents=[local_path],
+            )
+            indexed_count += 1
+            if verbose and (index == len(eligible) or index % 50 == 0):
+                elapsed = perf_counter() - started_at
+                rate = indexed_count / elapsed if elapsed > 0 else 0.0
+                _log(
+                    verbose,
+                    f"Indexed {indexed_count}/{len(eligible)} images in {elapsed:.1f}s ({rate:.1f} images/s)",
+                )
+
+        status = "completed"
+        message = None
+    except Exception as exc:
+        status = "failed"
+        message = str(exc)
+        raise
+    finally:
+        store.finish_image_index_run(
+            run_id,
+            indexed_count=indexed_count,
+            skipped_count=skipped_count,
+            failed_count=failed_count,
+            status=status,
+            ended_at=utcnow_iso(),
+            message=message,
+        )
+
+    total_elapsed = perf_counter() - started_at
+    _log(
+        verbose,
+        f"Image index completed: indexed {indexed_count} images in {total_elapsed:.1f}s",
+    )
+    return IndexReport(
+        provider=image_provider.name,
+        collection_name=settings.art_collection_name,
+        indexed_count=indexed_count,
+        rebuilt=rebuild,
+    )
+
+
+def image_query(
+    query: str,
+    *,
+    top_k: int,
+    where: dict[str, Any] | None = None,
+    provider: str | ImageEmbeddingProvider | None = None,
+    settings: Settings | None = None,
+):
+    """Run a text-to-image nearest-neighbor query against the art collection."""
+
+    settings = settings or get_settings()
+    collection = get_art_collection(settings=settings)
+    image_provider = resolve_image_provider(provider=provider, settings=settings)
+    query_embedding = image_provider.embed_query(query)
+    return collection.query(
+        query_embeddings=[query_embedding],
+        n_results=top_k,
+        where=where,
+        include=["metadatas", "distances"],
     )
 
 

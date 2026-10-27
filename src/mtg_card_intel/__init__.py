@@ -3,12 +3,16 @@
 from .config import Settings, configure_settings, get_settings
 from .embeddings import (
     EmbeddingProvider,
+    ImageEmbeddingProvider,
     LocalEmbeddingProvider,
+    LocalImageEmbeddingProvider,
     RemoteEmbeddingProvider,
 )
 from .ingest import cache_image_corpus, cache_images, get_image_cache_summary, sync_bulk_data
 from .retrieval import (
     build_text_index,
+    build_image_index,
+    ensure_image_index,
     ensure_text_index,
     find_card_by_name,
     find_cards,
@@ -22,15 +26,19 @@ __all__ = [
     "CardMatch",
     "CardRecord",
     "EmbeddingProvider",
+    "ImageEmbeddingProvider",
     "ensure_text_index",
+    "ensure_image_index",
     "ImageCacheSummary",
     "ImageCacheReport",
     "IndexReport",
     "LocalEmbeddingProvider",
+    "LocalImageEmbeddingProvider",
     "RemoteEmbeddingProvider",
     "Settings",
     "SyncReport",
     "build_text_index",
+    "build_image_index",
     "cache_image_corpus",
     "cache_images",
     "configure_settings",

@@ -428,6 +428,28 @@ index_report = ensure_text_index(batch_size=128)
 
 Use `ensure_text_index()` for normal day-to-day work. Use `build_text_index(rebuild=True)` when SQLite has been rebuilt and a forced ChromaDB refresh is required regardless of saved state.
 
+### `build_image_index`
+
+Build the persistent image-concept index in ChromaDB over the cached local `art_crop` corpus. This is the explicit rebuild path for text-to-art search.
+
+```python
+from mtg_card_intel import build_image_index
+
+image_index_report = build_image_index(image_version="art_crop", set_codes=["lea"], rebuild=True)
+print(image_index_report.collection_name, image_index_report.indexed_count)
+```
+
+### `ensure_image_index`
+
+Check the cached local image corpus and only rebuild the image index when the relevant cached images changed.
+
+```python
+from mtg_card_intel import ensure_image_index
+
+image_index_report = ensure_image_index(image_version="art_crop", set_codes=["lea"])
+print(image_index_report.collection_name, image_index_report.indexed_count, image_index_report.rebuilt)
+```
+
 ### `find_card_by_name`
 
 Find a card by exact, partial, or fuzzy name.
@@ -500,16 +522,25 @@ for match in results:
 
 ### `find_cards_by_image_query`
 
-This is a declared phase-2 interface for future CLIP-style image retrieval. It is not implemented yet.
+Run text-to-art concept search over the local cached image corpus. This works only on images that have already been cached locally; it does not fetch remote images on demand.
 
 ```python
 from mtg_card_intel import find_cards_by_image_query
 
-try:
-    find_cards_by_image_query("card with a cat in the art")
-except NotImplementedError as exc:
-    print(exc)
+matches = find_cards_by_image_query(
+    "card with a cat in the art",
+    set_codes=["lea"],
+    top_k=10,
+    min_score=0.20,
+)
+print(matches[:3])
 ```
+
+Typical workflow for image concept search:
+
+1. Build a scoped local corpus with `cache_image_corpus(...)`
+2. Index cached `art_crop` images with `build_image_index(...)` or `ensure_image_index(...)`
+3. Query with `find_cards_by_image_query(...)`
 
 ### `get_settings` and `configure_settings`
 

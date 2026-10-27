@@ -10,6 +10,9 @@ from .config import Settings, get_settings
 from .embeddings import (
     EmbeddingProvider,
     build_text_index as build_text_index_impl,
+    build_image_index as build_image_index_impl,
+    image_query,
+    ImageEmbeddingProvider,
     semantic_query,
 )
 from .index_state import read_text_index_state
@@ -91,6 +94,97 @@ def ensure_text_index(
         provider=provider_name,
         collection_name=settings.text_collection_name,
         indexed_count=int(state.get("indexed_count") or 0),
+        rebuilt=False,
+    )
+
+
+def build_image_index(
+    image_version: str = "art_crop",
+    set_codes: list[str] | None = None,
+    rebuild: bool = False,
+    verbose: bool = True,
+    settings: Settings | None = None,
+    provider: str | ImageEmbeddingProvider | None = None,
+) -> IndexReport:
+    """Build the semantic art-image index using the configured local image corpus."""
+
+    settings = settings or get_settings()
+    store = SQLiteStore(settings.database_path)
+    store.initialize()
+    return build_image_index_impl(
+        store,
+        image_version=image_version,
+        set_codes=set_codes,
+        rebuild=rebuild,
+        verbose=verbose,
+        settings=settings,
+        provider=provider,
+    )
+
+
+def ensure_image_index(
+    image_version: str = "art_crop",
+    set_codes: list[str] | None = None,
+    verbose: bool = True,
+    settings: Settings | None = None,
+    provider: str | ImageEmbeddingProvider | None = None,
+) -> IndexReport:
+    """Build the art-image index only when the cached corpus changed."""
+
+    settings = settings or get_settings()
+    store = SQLiteStore(settings.database_path)
+    store.initialize()
+
+    image_provider = provider
+    provider_name = getattr(provider, "model_name", None) or getattr(provider, "name", None)
+    if provider_name is None:
+        provider_name = settings.local_image_embedding_model
+
+    latest_run = store.get_latest_completed_image_index_run(
+        model_name=provider_name,
+        image_version=image_version,
+        set_scope=set_codes,
+    )
+    source_stats = store.fetch_image_embedding_source_stats(
+        image_version=image_version,
+        set_codes=set_codes,
+    )
+
+    rebuild = False
+    reason: str | None = None
+    if latest_run is None:
+        rebuild = True
+        reason = "image index has not been built yet"
+    elif int(latest_run["indexed_count"] or 0) != source_stats["cached_count"]:
+        rebuild = True
+        reason = "cached image count changed"
+    elif (
+        source_stats["latest_downloaded_at"]
+        and latest_run["ended_at"]
+        and source_stats["latest_downloaded_at"] > latest_run["ended_at"]
+    ):
+        rebuild = True
+        reason = "image corpus was updated after the last image-index run"
+
+    if rebuild:
+        if verbose:
+            print(f"[mtg-card-intel] Rebuilding image index because {reason}.")
+        return build_image_index_impl(
+            store,
+            image_version=image_version,
+            set_codes=set_codes,
+            rebuild=True,
+            verbose=verbose,
+            settings=settings,
+            provider=image_provider,
+        )
+
+    if verbose:
+        print("[mtg-card-intel] Image index is already fresh; skipping rebuild.")
+    return IndexReport(
+        provider=provider_name,
+        collection_name=settings.art_collection_name,
+        indexed_count=int(latest_run["indexed_count"] or 0),
         rebuilt=False,
     )
 
@@ -366,6 +460,20 @@ def _semantic_where(filters: dict[str, Any] | None) -> dict[str, Any] | None:
     return {"$or": [{"set_code": code} for code in set_codes]}
 
 
+def _image_where(set_codes: list[str] | None, image_version: str) -> dict[str, Any]:
+    """Build a Chroma metadata filter for image-query retrieval."""
+
+    clauses: list[dict[str, Any]] = [{"image_version": image_version}]
+    if set_codes:
+        if len(set_codes) == 1:
+            clauses.append({"set_code": set_codes[0]})
+        else:
+            clauses.append({"$or": [{"set_code": code} for code in set_codes]})
+    if len(clauses) == 1:
+        return clauses[0]
+    return {"$and": clauses}
+
+
 def by_hybrid(
     query: str,
     filters: dict[str, Any] | None = None,
@@ -530,10 +638,54 @@ def find_cards_by_art_tag(
     return _dedupe_matches(store, results, top_k=top_k)
 
 
-def find_cards_by_image_query(query: str, top_k: int = 20) -> list[CardMatch]:
-    """Placeholder for future image-query retrieval over cached card art."""
+def find_cards_by_image_query(
+    query: str,
+    top_k: int = 20,
+    set_codes: list[str] | None = None,
+    min_score: float | None = None,
+    settings: Settings | None = None,
+    provider: str | ImageEmbeddingProvider | None = None,
+    image_version: str = "art_crop",
+) -> list[CardMatch]:
+    """Return cards whose cached art best matches a text concept query."""
 
-    raise NotImplementedError(
-        "Image-query retrieval is a phase-2 feature. Use art tags first, "
-        "then add CLIP-style indexing later."
+    settings = settings or get_settings()
+    threshold = min_score if min_score is not None else settings.image_score_threshold
+    store = SQLiteStore(settings.database_path)
+    raw = image_query(
+        query,
+        top_k=max(top_k * 10, top_k),
+        where=_image_where(set_codes, image_version),
+        provider=provider,
+        settings=settings,
     )
+
+    ids = raw.get("ids", [[]])[0]
+    distances = raw.get("distances", [[]])[0]
+    metadatas = raw.get("metadatas", [[]])[0]
+    filters = {"set_codes": list(set_codes or [])} if set_codes else None
+    results: list[CardMatch] = []
+    for image_id, distance, metadata in zip(ids, distances, metadatas):
+        del image_id
+        card_id = (metadata or {}).get("card_id")
+        if not card_id:
+            continue
+        card = store.fetch_card_by_id(card_id)
+        if card is None:
+            continue
+        score = max(0.0, 1.0 - float(distance))
+        if score < threshold:
+            continue
+        explanation = (
+            f"Image concept match with cosine-derived score {score:.3f} "
+            f"from {image_version}"
+        )
+        results.append(
+            CardMatch(
+                card=card,
+                score=score,
+                mode="image_semantic",
+                explanation=explanation,
+            )
+        )
+    return _dedupe_matches(store, results, top_k=top_k, filters=filters)

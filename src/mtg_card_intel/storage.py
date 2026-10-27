@@ -110,6 +110,20 @@ CREATE TABLE IF NOT EXISTS image_cache_runs (
     ended_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS image_index_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    model_name TEXT NOT NULL,
+    image_version TEXT NOT NULL,
+    set_scope TEXT,
+    indexed_count INTEGER DEFAULT 0,
+    skipped_count INTEGER DEFAULT 0,
+    failed_count INTEGER DEFAULT 0,
+    status TEXT NOT NULL,
+    message TEXT,
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
     name,
     oracle_text,
@@ -280,6 +294,96 @@ class SQLiteStore:
                 LIMIT 1
                 """,
                 (bulk_type,),
+            )
+            return cursor.fetchone()
+
+    def start_image_index_run(
+        self,
+        *,
+        model_name: str,
+        image_version: str,
+        set_scope: list[str] | None,
+        started_at: str,
+        status: str = "started",
+        message: str | None = None,
+    ) -> int:
+        """Record the start of an image-indexing workflow and return its run ID."""
+
+        with connect(self.db_path) as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO image_index_runs (
+                    model_name, image_version, set_scope, indexed_count,
+                    skipped_count, failed_count, status, message, started_at
+                ) VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?)
+                """,
+                (
+                    model_name,
+                    image_version,
+                    json.dumps(set_scope or []),
+                    status,
+                    message,
+                    started_at,
+                ),
+            )
+            conn.commit()
+            return int(cursor.lastrowid)
+
+    def finish_image_index_run(
+        self,
+        run_id: int,
+        *,
+        indexed_count: int,
+        skipped_count: int,
+        failed_count: int,
+        status: str,
+        ended_at: str,
+        message: str | None = None,
+    ) -> None:
+        """Finalize an image-indexing workflow with counts and completion status."""
+
+        with connect(self.db_path) as conn:
+            conn.execute(
+                """
+                UPDATE image_index_runs
+                SET indexed_count = ?, skipped_count = ?, failed_count = ?,
+                    status = ?, ended_at = ?, message = ?
+                WHERE id = ?
+                """,
+                (
+                    indexed_count,
+                    skipped_count,
+                    failed_count,
+                    status,
+                    ended_at,
+                    message,
+                    run_id,
+                ),
+            )
+            conn.commit()
+
+    def get_latest_completed_image_index_run(
+        self,
+        *,
+        model_name: str,
+        image_version: str,
+        set_scope: list[str] | None,
+    ) -> sqlite3.Row | None:
+        """Return the most recent completed image-index run for one scope."""
+
+        with connect(self.db_path) as conn:
+            cursor = conn.execute(
+                """
+                SELECT *
+                FROM image_index_runs
+                WHERE model_name = ?
+                  AND image_version = ?
+                  AND set_scope = ?
+                  AND status = 'completed'
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (model_name, image_version, json.dumps(set_scope or [])),
             )
             return cursor.fetchone()
 
@@ -520,6 +624,90 @@ class SQLiteStore:
                 }
             )
         return records
+
+    def fetch_images_for_embedding(
+        self,
+        *,
+        image_version: str,
+        set_codes: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return image records and card metadata eligible for image indexing."""
+
+        sql = """
+            SELECT
+                images.image_id,
+                images.card_id,
+                images.face_index,
+                images.image_version,
+                images.local_path,
+                images.status,
+                images.downloaded_at,
+                cards.oracle_id,
+                cards.name,
+                cards.set_code,
+                cards.has_image
+            FROM images
+            JOIN cards ON cards.scryfall_id = images.card_id
+            WHERE images.image_version = ?
+        """
+        params: list[Any] = [image_version]
+        if set_codes:
+            placeholders = ", ".join("?" for _ in set_codes)
+            sql += f" AND cards.set_code IN ({placeholders})"
+            params.extend(set_codes)
+        sql += " ORDER BY cards.name, images.face_index, images.image_id"
+
+        with connect(self.db_path) as conn:
+            rows = conn.execute(sql, params).fetchall()
+
+        records: list[dict[str, Any]] = []
+        for row in rows:
+            records.append(
+                {
+                    "image_id": row["image_id"],
+                    "card_id": row["card_id"],
+                    "face_index": row["face_index"],
+                    "image_version": row["image_version"],
+                    "local_path": row["local_path"],
+                    "status": row["status"],
+                    "downloaded_at": row["downloaded_at"],
+                    "oracle_id": row["oracle_id"],
+                    "name": row["name"],
+                    "set_code": row["set_code"],
+                    "has_image": bool(row["has_image"]),
+                }
+            )
+        return records
+
+    def fetch_image_embedding_source_stats(
+        self,
+        *,
+        image_version: str,
+        set_codes: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Return count and latest download timestamp for cached image embeddings."""
+
+        sql = """
+            SELECT COUNT(*) AS cached_count, MAX(downloaded_at) AS latest_downloaded_at
+            FROM images
+            JOIN cards ON cards.scryfall_id = images.card_id
+            WHERE images.image_version = ?
+              AND images.status = 'downloaded'
+              AND images.local_path IS NOT NULL
+              AND images.local_path != ''
+        """
+        params: list[Any] = [image_version]
+        if set_codes:
+            placeholders = ", ".join("?" for _ in set_codes)
+            sql += f" AND cards.set_code IN ({placeholders})"
+            params.extend(set_codes)
+
+        with connect(self.db_path) as conn:
+            row = conn.execute(sql, params).fetchone()
+        return {
+            "cached_count": int(row["cached_count"] or 0),
+            "latest_downloaded_at": row["latest_downloaded_at"],
+        }
 
     def fetch_images_to_cache(
         self,
