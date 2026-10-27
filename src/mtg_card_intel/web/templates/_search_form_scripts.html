@@ -10,6 +10,7 @@
     const fuzzyField = document.querySelector('[data-fuzzy-field]');
     const semanticThresholdInput = document.querySelector('[data-semantic-threshold-input]');
     const semanticThresholdField = document.querySelector('[data-semantic-threshold-field]');
+    const semanticThresholdValue = document.querySelector('[data-semantic-threshold-value]');
     const setInput = document.querySelector('#set_codes');
     const helper = document.querySelector('#image-cache-helper');
     const trigger = document.querySelector('[data-cache-command-trigger]');
@@ -36,6 +37,14 @@
 
     const activeMode = () => modeMeta[queryMode?.value] ? queryMode.value : 'name';
 
+    const syncSemanticThresholdLabel = () => {
+      if (!semanticThresholdInput || !semanticThresholdValue) {
+        return;
+      }
+      const numericValue = Number.parseFloat(semanticThresholdInput.value || '0');
+      semanticThresholdValue.textContent = numericValue.toFixed(2);
+    };
+
     const syncModeUi = () => {
       const meta = modeMeta[activeMode()];
       if (queryInput) {
@@ -60,6 +69,7 @@
         if (semanticThresholdField) {
           semanticThresholdField.hidden = !isSemanticMode;
         }
+        syncSemanticThresholdLabel();
       }
     };
 
@@ -77,6 +87,11 @@
     if (queryMode) {
       syncModeUi();
       queryMode.addEventListener('change', syncModeUi);
+    }
+
+    if (semanticThresholdInput) {
+      syncSemanticThresholdLabel();
+      semanticThresholdInput.addEventListener('input', syncSemanticThresholdLabel);
     }
 
     if (!setInput || !helper || !trigger || !output) {

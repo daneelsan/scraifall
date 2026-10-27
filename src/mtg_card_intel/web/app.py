@@ -410,6 +410,7 @@ def _app_context(request: Request) -> dict[str, Any]:
         "embedding_runtime": embedding_runtime,
         "image_cache_summary": image_cache_summary,
         "default_embedding_model": DEFAULT_LOCAL_EMBEDDING_MODEL,
+        "default_semantic_score_threshold": settings.semantic_score_threshold,
     }
 
 
