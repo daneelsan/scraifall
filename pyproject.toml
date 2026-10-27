@@ -16,6 +16,9 @@ dependencies = [
   "uvicorn>=0.30.0",
 ]
 
+[project.scripts]
+scraifall-setup-web = "mtg_card_intel.cli:main"
+
 [tool.setuptools]
 package-dir = {"" = "src"}
 

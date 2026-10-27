@@ -184,6 +184,35 @@ Run it locally:
 uv run uvicorn mtg_card_intel.web.app:app --reload
 ```
 
+For a minimal local setup before opening the page:
+
+```bash
+uv run scraifall-setup-web
+```
+
+Useful variants:
+
+```bash
+# Ensure the semantic text index exists and rebuild it only if stale.
+uv run scraifall-setup-web --semantic
+
+# Force a full semantic-index rebuild in ChromaDB.
+uv run scraifall-setup-web --rebuild-semantic
+
+# Also cache a small batch of normal card images.
+uv run scraifall-setup-web --cache-images --image-version normal --image-limit 50
+
+# Rebuild SQLite from the already-downloaded bulk file.
+uv run scraifall-setup-web --rebuild-db
+```
+
+Semantic setup behavior:
+
+- `uv run scraifall-setup-web` updates SQLite only.
+- `uv run scraifall-setup-web --semantic` checks the saved text-index state and only rebuilds ChromaDB when the semantic index is missing or stale.
+- `uv run scraifall-setup-web --rebuild-semantic` forces a full ChromaDB rebuild even if the index state looks fresh.
+- Rebuilding SQLite does not imply a forced ChromaDB rebuild; use `--rebuild-semantic` when a guaranteed semantic refresh is desired.
+
 Then open [http://127.0.0.1:8000](http://127.0.0.1:8000).
 Useful routes right now:
 
@@ -266,6 +295,8 @@ report = sync_bulk_data(force=True)
 report = sync_bulk_data(verbose=False)
 ```
 
+`sync_bulk_data(...)` updates SQLite and also records whether the semantic index should be considered stale. To guarantee a semantic rebuild immediately after sync, call `build_text_index(rebuild=True)` or use `uv run scraifall-setup-web --rebuild-semantic`.
+
 ### `cache_images`
 
 Download card image assets referenced in the local database.
@@ -331,6 +362,8 @@ index_report = ensure_text_index(verbose=False)
 # Rebuild with smaller batches if the state says the index is stale.
 index_report = ensure_text_index(batch_size=128)
 ```
+
+Use `ensure_text_index()` for normal day-to-day work. Use `build_text_index(rebuild=True)` when SQLite has been rebuilt and a forced ChromaDB refresh is required regardless of saved state.
 
 ### `find_card_by_name`
 
