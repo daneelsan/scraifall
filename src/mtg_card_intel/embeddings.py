@@ -258,7 +258,11 @@ def resolve_image_provider(
         return _LOCAL_IMAGE_PROVIDER_CACHE[model_name]
     if isinstance(provider, ImageEmbeddingProvider):
         return provider
-    if provider is not None and hasattr(provider, "embed_images") and hasattr(provider, "embed_query"):
+    if (
+        provider is not None
+        and hasattr(provider, "embed_images")
+        and hasattr(provider, "embed_query")
+    ):
         return provider
     raise ValueError(f"Unsupported image provider: {provider}")
 
@@ -317,6 +321,23 @@ def get_art_collection(settings: Settings | None = None):
 def _log(verbose: bool, message: str) -> None:
     if verbose:
         print(f"[mtg-card-intel] {message}")
+
+
+def _image_collection_where(
+    image_version: str,
+    set_codes: list[str] | None = None,
+) -> dict[str, Any]:
+    """Build a Chroma metadata filter for one image-index scope."""
+
+    clauses: list[dict[str, Any]] = [{"image_version": image_version}]
+    if set_codes:
+        if len(set_codes) == 1:
+            clauses.append({"set_code": set_codes[0]})
+        else:
+            clauses.append({"$or": [{"set_code": code} for code in set_codes]})
+    if len(clauses) == 1:
+        return clauses[0]
+    return {"$and": clauses}
 
 
 def build_text_index(
@@ -465,7 +486,7 @@ def build_image_index(
     if rebuild:
         _log(verbose, "Rebuilding art-image collection from scratch...")
         try:
-            collection.delete(where={})
+            collection.delete(where=_image_collection_where(image_version, set_codes))
         except Exception:
             pass
 
@@ -486,7 +507,10 @@ def build_image_index(
         if record.get("status") == "downloaded" and record.get("local_path")
     ]
     skipped_count += len(candidates) - len(eligible)
-    _log(verbose, f"Eligible cached images: {len(eligible)}; skipped non-cached rows: {skipped_count}")
+    _log(
+        verbose,
+        f"Eligible cached images: {len(eligible)}; skipped non-cached rows: {skipped_count}",
+    )
 
     try:
         for index, record in enumerate(eligible, start=1):
@@ -503,9 +527,9 @@ def build_image_index(
                 "set_code": record.get("set_code") or "",
                 "image_version": record["image_version"],
                 "has_image": bool(record.get("has_image")),
-                "face_index": int(record["face_index"])
-                if record.get("face_index") is not None
-                else -1,
+                "face_index": (
+                    int(record["face_index"]) if record.get("face_index") is not None else -1
+                ),
                 "name": record.get("name") or "",
                 "local_path": local_path,
             }

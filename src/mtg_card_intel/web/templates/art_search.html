@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}Art concept search · ScrAIFall{% endblock %}
+
+{% block content %}
+<section class="search-layout art-search-layout">
+  <section class="search-panel">
+    <div class="panel-header">
+      <div>
+        <h1>Art concept search</h1>
+      </div>
+      <a class="text-link" href="/">Back home</a>
+    </div>
+
+    <p class="section-intro">
+      Search local cached card art with plain-language prompts. This page searches only the
+      scoped offline image corpus already cached on disk, so <strong>Sets</strong> are required.
+    </p>
+
+    {% include "_art_search_form.html" %}
+
+    <p id="art-search-help" class="help-text">
+      Try prompts like <code>cat in the art</code>, <code>angel with wings</code>, or
+      <code>storm over the sea</code>. Retrieval quality depends heavily on the selected sets and
+      on whether their <code>art_crop</code> images have been cached and indexed locally.
+    </p>
+  </section>
+
+  {% include "_art_search_results.html" %}
+
+  <details class="panel full-row collapsible-panel">
+    <summary class="collapsible-summary">
+      <span>Image corpus status</span>
+      <span class="muted">Current scoped corpus</span>
+    </summary>
+    <div class="collapsible-body">
+      {% include "_image_corpus_status.html" %}
+    </div>
+  </details>
+
+  <details class="panel full-row collapsible-panel">
+    <summary class="collapsible-summary">
+      <span>Image index status</span>
+      <span class="muted">Local art-search runtime</span>
+    </summary>
+    <div class="collapsible-body">
+      {% include "_art_system_status.html" %}
+    </div>
+  </details>
+</section>
+{% endblock %}
+
+{% block scripts %}
+{% include "_art_search_form_scripts.html" %}
+{% endblock %}

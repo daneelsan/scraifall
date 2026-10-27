@@ -579,6 +579,8 @@ Because it is simple, local-friendly, and lets the backend stay in Python.
   - landing page and search playground
 - `/search`
   - dedicated search results page with `name`, `oracle`, `semantic`, and `set_codes` controls
+- `/art-search`
+  - dedicated image-first results page with `query`, required `set_codes`, and scoped art retrieval
 - `/cards/{scryfall_id}`
   - card detail page
 - `/health`
@@ -604,6 +606,23 @@ flowchart TD
     K --> L[Browser receives page]
 ```
 
+### Art-search request flow
+
+```mermaid
+flowchart TD
+    A[Browser request to /art-search] --> B[FastAPI route]
+    B --> C[Parse query params into ArtSearchControls]
+    C --> D{Query and set scope present?}
+    D -- no --> E[Render validation/help message]
+    D -- yes --> F[Check scoped image corpus and image-index state]
+    F -- fresh --> G[find_cards_by_image_query query=..., set_codes=...]
+    F -- stale or missing --> H[Render setup helper command]
+    G --> I[Prefer cached art_crop URLs]
+    I --> J[Jinja renders image-first results]
+    E --> J
+    H --> J
+```
+
 ### Important files
 
 - `src/mtg_card_intel/web/app.py`
@@ -616,6 +635,12 @@ flowchart TD
   - shared result list partial
 - `src/mtg_card_intel/web/templates/search.html`
   - dedicated search page
+- `src/mtg_card_intel/web/templates/art_search.html`
+  - dedicated art concept search page
+- `src/mtg_card_intel/web/templates/_art_search_form.html`
+  - art-search form partial with required set scope
+- `src/mtg_card_intel/web/templates/_art_search_results.html`
+  - image-first art-search results partial
 - `src/mtg_card_intel/web/templates/card_detail.html`
   - first detail page
 
@@ -753,9 +778,8 @@ These are important for understanding the current state honestly.
 - rulings/combo assistant/chatbot workflow
 - richer image-corpus controls in the UI
 
-The current web UI already exposes `Name`, `Oracle`, and `Concept` search modes. Separately, the
-`Show match details` control is only a client-side presentation toggle; it does not affect
-retrieval.
+The current web UI already exposes `Name`, `Oracle`, and `Concept` search modes for text search,
+plus a dedicated `/art-search` page for scoped art concept retrieval.
 
 ---
 

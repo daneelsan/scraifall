@@ -1,0 +1,41 @@
+<div class="panel-header">
+  <h2>Art-search system status</h2>
+  <span class="muted">Local image runtime</span>
+</div>
+<p class="section-intro">
+  Art concept search runs over locally cached <code>art_crop</code> images and a local CLIP-style
+  embedding model. The first art query can be slower while the image model loads into this web process.
+</p>
+<dl class="meta-list compact-list">
+  <div>
+    <dt>Image embedding provider</dt>
+    <dd>{{ image_embedding_runtime.provider }}</dd>
+  </div>
+  <div>
+    <dt>Configured image model</dt>
+    <dd><code>{{ image_embedding_runtime.model_name }}</code></dd>
+  </div>
+  <div>
+    <dt>Model loaded in web process</dt>
+    <dd>{{ "Yes" if image_embedding_runtime.model_loaded else "No" }}</dd>
+  </div>
+  <div>
+    <dt>Model loaded at</dt>
+    <dd>{{ image_embedding_runtime.loaded_at or "Not loaded yet" }}</dd>
+  </div>
+  <div>
+    <dt>Image index state</dt>
+    <dd>{{ image_index_state.status|title if image_index_state else "Unknown" }}</dd>
+  </div>
+  <div>
+    <dt>Indexed images in scope</dt>
+    <dd>{{ image_index_state.indexed_count if image_index_state else 0 }}</dd>
+  </div>
+  <div>
+    <dt>Cached source images in scope</dt>
+    <dd>{{ image_index_state.cached_source_images if image_index_state else image_cache_summary.cached_cards_by_version.get("art_crop", 0) }}</dd>
+  </div>
+</dl>
+{% if image_index_state and image_index_state.reason %}
+<p class="help-text corpus-note">Current blocker: {{ image_index_state.reason }}.</p>
+{% endif %}

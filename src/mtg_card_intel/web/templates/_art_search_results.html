@@ -1,0 +1,45 @@
+<article class="panel results-preview full-row art-results-panel">
+  <div class="panel-header art-results-header">
+    <div>
+      <h2>Art Gallery</h2>
+      <p class="muted art-results-subtitle">Full card view first. Hover to isolate the art crop.</p>
+    </div>
+    <span class="muted">{{ result_count }} shown</span>
+  </div>
+
+  {% if status_message %}
+  <p class="status-message">{{ status_message }}</p>
+  {% endif %}
+
+  {% if matches %}
+  <div class="art-results-grid">
+    {% for match in matches %}
+    {% set display_image_url = art_display_image_urls.get(match.card.scryfall_id) %}
+    {% set hover_image_url = art_hover_image_urls.get(match.card.scryfall_id, display_image_url) %}
+    <article class="art-result-card {{ match.card.rarity|rarity_class }}">
+      {% if display_image_url %}
+      <a class="art-card-link" href="/cards/{{ match.card.scryfall_id }}" aria-label="{{ match.card.name }}">
+        <div class="art-card-thumb-stack">
+          <img class="art-card-image" src="{{ display_image_url }}" alt="{{ match.card.name }} full card" loading="lazy" />
+          {% if hover_image_url %}
+          <div class="card-hover-preview art-hover-preview" aria-hidden="true">
+            <img class="card-hover-preview-image art-hover-preview-image" src="{{ hover_image_url }}" alt="{{ match.card.name }} art crop" loading="lazy" />
+          </div>
+          {% endif %}
+        </div>
+      </a>
+      {% else %}
+      <div class="art-card-placeholder">
+        {% if match.card.has_image %}?{% else %}No img{% endif %}
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <p>No matching art found for this query and set scope.</p>
+    <p class="muted">Try another prompt, lower the image min score, or change sets.</p>
+  </div>
+  {% endif %}
+</article>

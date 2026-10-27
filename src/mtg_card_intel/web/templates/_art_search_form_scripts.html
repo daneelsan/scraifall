@@ -1,0 +1,81 @@
+<script>
+  (() => {
+    const searchForm = document.querySelector('.art-search-form');
+    const searchButton = document.querySelector('[data-art-search-submit]');
+    const loadingNote = document.querySelector('[data-art-search-loading]');
+    const setInput = document.querySelector('#set_codes');
+    const helper = document.querySelector('#art-setup-helper');
+    const trigger = document.querySelector('[data-art-setup-command-trigger]');
+    const output = document.querySelector('[data-art-setup-command-output]');
+    const copyButton = document.querySelector('[data-copy-art-setup-command]');
+    const thresholdInput = document.querySelector('[data-image-threshold-input]');
+    const thresholdValue = document.querySelector('[data-image-threshold-value]');
+
+    const syncThresholdLabel = () => {
+      if (!thresholdInput || !thresholdValue) {
+        return;
+      }
+      const numericValue = Number.parseFloat(thresholdInput.value || '0');
+      thresholdValue.textContent = numericValue.toFixed(2);
+    };
+
+    if (searchForm && searchButton && loadingNote) {
+      searchForm.addEventListener('submit', () => {
+        searchButton.disabled = true;
+        searchButton.textContent = 'Searching...';
+        loadingNote.hidden = false;
+        loadingNote.textContent = 'Searching local art concept index... This can take a moment on CPU.';
+      });
+    }
+
+    if (thresholdInput) {
+      syncThresholdLabel();
+      thresholdInput.addEventListener('input', syncThresholdLabel);
+    }
+
+    if (!setInput || !helper || !trigger || !output) {
+      return;
+    }
+
+    const buildCommand = (rawValue) => {
+      const codes = rawValue
+        .split(',')
+        .map((value) => value.trim().toUpperCase())
+        .filter(Boolean);
+      if (!codes.length) {
+        return 'Add one or more set codes first, then run: uv run scraifall setup image-search --sets LEA';
+      }
+      return `uv run scraifall setup image-search --sets ${codes.join(',')}`;
+    };
+
+    const renderCommand = () => {
+      output.textContent = buildCommand(setInput.value);
+    };
+
+    trigger.addEventListener('click', () => {
+      const isOpen = !helper.hidden;
+      helper.hidden = isOpen;
+      trigger.setAttribute('aria-expanded', String(!isOpen));
+      if (!isOpen) {
+        renderCommand();
+      }
+    });
+
+    setInput.addEventListener('input', renderCommand);
+
+    if (copyButton) {
+      copyButton.addEventListener('click', async () => {
+        const command = output.textContent || '';
+        try {
+          await navigator.clipboard.writeText(command);
+          copyButton.textContent = 'Copied';
+          window.setTimeout(() => {
+            copyButton.textContent = 'Copy';
+          }, 1200);
+        } catch (_error) {
+          copyButton.textContent = 'Copy failed';
+        }
+      });
+    }
+  })();
+</script>

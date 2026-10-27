@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{% block title %}{{ page_title or "ScrAIFall" }}{% endblock %}</title>
-    <link rel="stylesheet" href="{{ url_for('static', path='/app.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', path='/app.css') }}?v={{ app_css_version }}" />
   </head>
   <body>
     <header class="site-header">
@@ -12,6 +12,8 @@
         <a class="brand" href="/">Scr<span class="brand-accent">AI</span>Fall</a>
         <nav class="site-nav" aria-label="Primary">
           <a href="/">Home</a>
+          <a href="/search">Search</a>
+          <a href="/art-search">Art concept search</a>
           <a href="/health">Health</a>
         </nav>
       </div>

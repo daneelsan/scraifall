@@ -15,10 +15,14 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
 from ..config import get_settings
-from ..embeddings import DEFAULT_LOCAL_EMBEDDING_MODEL, get_embedding_runtime_status
+from ..embeddings import (
+    DEFAULT_LOCAL_EMBEDDING_MODEL,
+    get_embedding_runtime_status,
+    get_image_embedding_runtime_status,
+)
 from ..ingest import get_image_cache_summary
 from ..index_state import read_text_index_state
-from ..retrieval import find_card_by_name, find_cards
+from ..retrieval import find_card_by_name, find_cards, find_cards_by_image_query
 from ..storage import SQLiteStore
 from ..types import CardMatch, CardRecord, ImageCacheSummary
 
@@ -53,6 +57,17 @@ class SearchControls:
     show_explanations: bool = False
 
 
+@dataclass(slots=True)
+class ArtSearchControls:
+    """Controls for the dedicated art concept search page."""
+
+    query: str = ""
+    set_codes_input: str = ""
+    top_k: int = 9
+    image_min_score: float | None = None
+    image_min_score_input: str = ""
+
+
 def release_year(released_at: str | None) -> str:
     """Return the release year portion of a YYYY-MM-DD date string."""
 
@@ -80,6 +95,19 @@ def semantic_index_command(force: bool = False) -> str:
     if force:
         return "uv run scraifall index text --rebuild"
     return "uv run scraifall index text --ensure"
+
+
+def art_search_setup_command(set_codes_input: str | None) -> str:
+    """Return the recommended setup command for scoped art concept search."""
+
+    set_codes = _parse_set_codes(set_codes_input or "")
+    if not set_codes:
+        return (
+            "Add one or more set codes first, then run: "
+            "uv run scraifall setup image-search --sets LEA"
+        )
+    joined = ",".join(code.upper() for code in set_codes)
+    return f"uv run scraifall setup image-search --sets {joined}"
 
 
 def _mana_symbol_classes(symbol: str) -> str:
@@ -172,6 +200,7 @@ TEMPLATES.env.filters["rarity_class"] = rarity_css_class
 TEMPLATES.env.filters["release_year"] = release_year
 TEMPLATES.env.globals["image_cache_command"] = image_cache_command
 TEMPLATES.env.globals["semantic_index_command"] = semantic_index_command
+TEMPLATES.env.globals["art_search_setup_command"] = art_search_setup_command
 
 
 def _query_flag(request: Request, key: str) -> bool:
@@ -249,6 +278,35 @@ def _parse_controls(request: Request) -> SearchControls:
         fuzzy_name=_query_flag(request, "fuzzy_name"),
         has_image_only=_query_flag(request, "has_image_only"),
         show_explanations=_query_flag(request, "show_explanations"),
+    )
+
+
+def _parse_art_controls(request: Request) -> ArtSearchControls:
+    """Parse request query parameters into typed art-search controls."""
+
+    raw_top_k = request.query_params.get("top_k", "9")
+    try:
+        top_k = int(raw_top_k)
+    except ValueError:
+        top_k = 9
+    top_k = max(1, min(top_k, 20))
+
+    image_min_score_input = request.query_params.get("image_min_score", "").strip()
+    image_min_score = None
+    if image_min_score_input:
+        try:
+            parsed_min_score = float(image_min_score_input)
+        except ValueError:
+            image_min_score = None
+        else:
+            image_min_score = max(0.0, min(parsed_min_score, 1.0))
+
+    return ArtSearchControls(
+        query=request.query_params.get("query", "").strip(),
+        set_codes_input=request.query_params.get("set_codes", "").strip(),
+        top_k=top_k,
+        image_min_score=image_min_score,
+        image_min_score_input=image_min_score_input,
     )
 
 
@@ -345,6 +403,19 @@ def _build_example_call(controls: SearchControls) -> str:
     return "find_cards(" + ", ".join(call_parts) + ")"
 
 
+def _build_art_example_call(controls: ArtSearchControls) -> str:
+    """Render a small Python-call preview for the art concept search page."""
+
+    query = controls.query or "cat in the art"
+    call_parts = [f'query="{query}"', f"top_k={controls.top_k}"]
+    set_codes = _parse_set_codes(controls.set_codes_input)
+    if set_codes:
+        call_parts.append(f"set_codes={set_codes!r}")
+    if controls.image_min_score is not None:
+        call_parts.append(f"min_score={controls.image_min_score:.2f}")
+    return "find_cards_by_image_query(" + ", ".join(call_parts) + ")"
+
+
 def _local_image_url(local_path: str | None) -> str | None:
     """Translate a cached absolute image path into a web URL under ``/cached-images``."""
 
@@ -367,14 +438,21 @@ def _local_image_url(local_path: str | None) -> str | None:
     return "/cached-images/" + relative_path.as_posix()
 
 
-def _match_image_urls(matches: list[CardMatch]) -> dict[str, str]:
+def _match_image_urls(
+    matches: list[CardMatch],
+    *,
+    preferred_versions: tuple[str, ...] = ("normal", "art_crop"),
+) -> dict[str, str]:
     """Return cached-image URLs for the current result set when available."""
 
     if not matches:
         return {}
     settings = get_settings()
     store = SQLiteStore(settings.database_path)
-    local_paths = store.fetch_preferred_image_paths([match.card.scryfall_id for match in matches])
+    local_paths = store.fetch_preferred_image_paths(
+        [match.card.scryfall_id for match in matches],
+        preferred_versions=preferred_versions,
+    )
     return {
         card_id: image_url
         for card_id, local_path in local_paths.items()
@@ -391,6 +469,122 @@ def _card_image_url(card: CardRecord) -> str | None:
     return _local_image_url(local_paths.get(card.scryfall_id))
 
 
+def _image_index_state(
+    *,
+    set_codes: list[str],
+    image_version: str = "art_crop",
+) -> dict[str, Any]:
+    """Return scoped image-index readiness for the current art-search request."""
+
+    settings = get_settings()
+    store = SQLiteStore(settings.database_path)
+    runtime = get_image_embedding_runtime_status(settings=settings)
+    latest_run = store.get_latest_completed_image_index_run(
+        model_name=settings.local_image_embedding_model,
+        image_version=image_version,
+        set_scope=set_codes,
+    )
+    source_stats = store.fetch_image_embedding_source_stats(
+        image_version=image_version,
+        set_codes=set_codes,
+    )
+
+    if latest_run is None:
+        return {
+            "status": "missing",
+            "reason": "image index has not been built yet",
+            "provider": runtime["provider"],
+            "model_name": runtime["model_name"],
+            "model_loaded": runtime["model_loaded"],
+            "loaded_at": runtime["loaded_at"],
+            "image_version": image_version,
+            "indexed_count": 0,
+            "cached_source_images": source_stats["cached_count"],
+            "updated_at": None,
+            "set_scope": set_codes,
+        }
+
+    reason = None
+    if int(latest_run["indexed_count"] or 0) != source_stats["cached_count"]:
+        reason = "cached image count changed"
+    elif (
+        source_stats["latest_downloaded_at"]
+        and latest_run["ended_at"]
+        and source_stats["latest_downloaded_at"] > latest_run["ended_at"]
+    ):
+        reason = "image corpus was updated after the last image-index run"
+
+    return {
+        "status": "fresh" if reason is None else "stale",
+        "reason": reason,
+        "provider": runtime["provider"],
+        "model_name": runtime["model_name"],
+        "model_loaded": runtime["model_loaded"],
+        "loaded_at": runtime["loaded_at"],
+        "image_version": image_version,
+        "indexed_count": int(latest_run["indexed_count"] or 0),
+        "cached_source_images": source_stats["cached_count"],
+        "updated_at": latest_run["ended_at"],
+        "set_scope": set_codes,
+        "run_id": int(latest_run["id"]),
+    }
+
+
+def _art_search_status_message(controls: ArtSearchControls, state: dict[str, Any]) -> str:
+    """Build a blocking helper message for missing or stale art-search readiness."""
+
+    scope_label = ", ".join(code.upper() for code in _parse_set_codes(controls.set_codes_input))
+    setup_command = art_search_setup_command(controls.set_codes_input)
+    if state.get("cached_source_images", 0) == 0:
+        return (
+            f"Art concept search is not ready for {scope_label}. "
+            "No cached art_crop images were found for this scoped local corpus. "
+            f"Run `{setup_command}` first."
+        )
+    reason = state.get("reason") or "scoped image index is not fresh"
+    return (
+        f"Art concept search is not ready for {scope_label}. "
+        f"The local image index is {state.get('status')} ({reason}). "
+        f"Run `{setup_command}` first."
+    )
+
+
+def _art_search_results(
+    controls: ArtSearchControls,
+) -> tuple[list[CardMatch], str | None, dict[str, Any] | None]:
+    """Run scoped art concept retrieval and return matches plus readiness state."""
+
+    if not controls.query:
+        return [], None, None
+
+    set_codes = _parse_set_codes(controls.set_codes_input)
+    if not set_codes:
+        return (
+            [],
+            (
+                "Art concept search requires one or more set codes because the local "
+                "image corpus is intentionally scoped by set."
+            ),
+            None,
+        )
+
+    state = _image_index_state(set_codes=set_codes, image_version="art_crop")
+    if state.get("status") != "fresh":
+        return [], _art_search_status_message(controls, state), state
+
+    image_query_kwargs: dict[str, Any] = {
+        "query": controls.query,
+        "top_k": controls.top_k,
+        "set_codes": set_codes,
+    }
+    if controls.image_min_score is not None:
+        image_query_kwargs["min_score"] = controls.image_min_score
+    matches = find_cards_by_image_query(**image_query_kwargs)
+    if matches:
+        return matches, None, state
+    return [], "No matching card art found in the scoped local image corpus.", state
+
+
 def _app_context(request: Request) -> dict[str, Any]:
     """Build context shared by HTML templates."""
 
@@ -398,8 +592,10 @@ def _app_context(request: Request) -> dict[str, Any]:
     image_cache_summary = ImageCacheSummary()
     text_index_state = read_text_index_state(settings=settings)
     embedding_runtime = get_embedding_runtime_status()
+    image_embedding_runtime = get_image_embedding_runtime_status(settings=settings)
     if settings.database_path.exists():
         image_cache_summary = get_image_cache_summary(settings=settings)
+    css_path = WEB_ROOT / "static" / "app.css"
     return {
         "request": request,
         "page_title": "ScrAIFall",
@@ -408,9 +604,12 @@ def _app_context(request: Request) -> dict[str, Any]:
         "data_dir": str(settings.data_dir),
         "text_index_state": text_index_state,
         "embedding_runtime": embedding_runtime,
+        "image_embedding_runtime": image_embedding_runtime,
         "image_cache_summary": image_cache_summary,
         "default_embedding_model": DEFAULT_LOCAL_EMBEDDING_MODEL,
         "default_semantic_score_threshold": settings.semantic_score_threshold,
+        "default_image_score_threshold": settings.image_score_threshold,
+        "app_css_version": int(css_path.stat().st_mtime),
     }
 
 
@@ -492,6 +691,59 @@ def create_app() -> FastAPI:
                 "status_message": status_message,
                 "result_count": len(matches),
                 "example_call": _build_example_call(controls),
+            },
+        )
+
+    @app.get("/art-search", response_class=HTMLResponse)
+    def art_search_page(request: Request) -> HTMLResponse:
+        """Render the dedicated art concept search page for cached local images."""
+
+        controls = _parse_art_controls(request)
+        matches: list[CardMatch] = []
+        status_message: str | None = None
+        art_display_image_urls: dict[str, str] = {}
+        art_hover_image_urls: dict[str, str] = {}
+        image_index_state: dict[str, Any] | None = None
+        scoped_image_cache_summary = ImageCacheSummary()
+        has_query = bool(controls.query)
+        set_codes = _parse_set_codes(controls.set_codes_input)
+
+        if settings.database_path.exists():
+            scoped_image_cache_summary = get_image_cache_summary(
+                set_codes=set_codes,
+                settings=settings,
+            )
+
+        if settings.database_path.exists() and has_query:
+            matches, status_message, image_index_state = _art_search_results(controls)
+            art_display_image_urls = _match_image_urls(
+                matches,
+                preferred_versions=("normal", "art_crop"),
+            )
+            art_hover_image_urls = _match_image_urls(
+                matches,
+                preferred_versions=("art_crop", "normal"),
+            )
+        elif has_query:
+            status_message = "Local database not found yet. Run sync_bulk_data() first."
+
+        if image_index_state is None and set_codes:
+            image_index_state = _image_index_state(set_codes=set_codes, image_version="art_crop")
+
+        return _render_template(
+            request,
+            "art_search.html",
+            {
+                "controls": controls,
+                "matches": matches,
+                "art_display_image_urls": art_display_image_urls,
+                "art_hover_image_urls": art_hover_image_urls,
+                "status_message": status_message,
+                "result_count": len(matches),
+                "example_call": _build_art_example_call(controls),
+                "page_title": "Art concept search · ScrAIFall",
+                "image_cache_summary": scoped_image_cache_summary,
+                "image_index_state": image_index_state,
             },
         )
 

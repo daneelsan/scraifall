@@ -232,9 +232,9 @@ Use `--json` when the status output needs to be consumed by notebooks or scripts
 
 The repository now includes a minimal server-rendered web app built with FastAPI and Jinja templates.
 It now includes a landing page, a dedicated `/search` flow for `name`, literal `oracle`, and
-semantic `Concept search` queries, set filtering for corpus-aligned browsing, a first card detail
-page, cached local image rendering when available, shared templates, static assets, and a health
-route.
+semantic `Concept search` queries, a separate `/art-search` flow for image-based retrieval over
+the local cached corpus, set filtering for corpus-aligned browsing, a first card detail page,
+cached local image rendering when available, shared templates, static assets, and a health route.
 
 Run it locally:
 
@@ -300,6 +300,7 @@ Useful routes right now:
 
 - `/` — landing page and search playground
 - `/search` — dedicated name, Oracle-text, concept-search, and set-filtered results page
+- `/art-search` — dedicated art concept search page over scoped cached `art_crop` images
 - `/cards/{scryfall_id}` — first local card detail page
 - `/health` — JSON health payload
 - `/static/app.css` — web stylesheet
@@ -310,6 +311,11 @@ outside that subset would otherwise show placeholders.
 
 `Concept search` uses the semantic Chroma index. If that index is missing or stale, the web UI
 stays read-only and shows the setup helper command instead of building the index automatically.
+
+`Art concept search` is intentionally separate from `/search` and requires `Sets` on every query.
+That route stays offline-first and read-only as well: if the scoped image corpus or image index is
+missing or stale, the page blocks retrieval and shows the exact setup command for the current scope,
+for example `uv run scraifall setup image-search --sets LEA,DOM`.
 
 To display real cached card images in the web UI, build a local image corpus first:
 

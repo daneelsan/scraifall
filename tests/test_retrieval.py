@@ -127,10 +127,20 @@ class FakeImageCollection:
         }
 
     def delete(self, where=None):
-        del where
-        self.embeddings.clear()
-        self.metadatas.clear()
-        self.documents.clear()
+        if where is None:
+            self.embeddings.clear()
+            self.metadatas.clear()
+            self.documents.clear()
+            return
+        matching_ids = [
+            image_id
+            for image_id, metadata in self.metadatas.items()
+            if self._matches_where(metadata, where)
+        ]
+        for image_id in matching_ids:
+            self.embeddings.pop(image_id, None)
+            self.metadatas.pop(image_id, None)
+            self.documents.pop(image_id, None)
 
     def _matches_where(self, metadata, where):
         if where is None:
@@ -450,7 +460,9 @@ class RetrievalTests(unittest.TestCase):
             run_row = conn.execute(
                 "SELECT indexed_count, skipped_count, failed_count FROM image_index_runs ORDER BY id DESC LIMIT 1"
             ).fetchone()
-        self.assertEqual((run_row["indexed_count"], run_row["skipped_count"], run_row["failed_count"]), (3, 1, 0))
+        self.assertEqual(
+            (run_row["indexed_count"], run_row["skipped_count"], run_row["failed_count"]), (3, 1, 0)
+        )
 
     def test_image_query_pushes_set_filter_into_chroma_and_prefers_scope(self):
         fake_client = FakeImageClient()
@@ -498,6 +510,31 @@ class RetrievalTests(unittest.TestCase):
 
         self.assertFalse(report.rebuilt)
         self.assertEqual(report.indexed_count, 3)
+
+    def test_build_image_index_rebuild_only_clears_current_scope(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                set_codes=["m13"],
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            build_image_index(
+                image_version="art_crop",
+                set_codes=["10e"],
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+
+        self.assertIn("murder-old-art", fake_client.collection.embeddings)
+        self.assertIn("healer-art", fake_client.collection.embeddings)
+        self.assertNotIn("murder-new-art", fake_client.collection.embeddings)
 
     def test_build_embedding_text_adds_structured_annotations(self):
         text = build_embedding_text(
@@ -610,9 +647,7 @@ class RetrievalTests(unittest.TestCase):
     def test_ensure_text_index_skips_when_state_is_fresh(self):
         fake_client = FakeClient()
         provider = FakeProvider()
-        with patch(
-            "mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client
-        ):
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
             from mtg_card_intel.retrieval import build_text_index
 
             initial = build_text_index(
@@ -636,9 +671,7 @@ class RetrievalTests(unittest.TestCase):
     def test_ensure_text_index_rebuilds_when_state_is_stale(self):
         fake_client = FakeClient()
         provider = FakeProvider()
-        with patch(
-            "mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client
-        ):
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
             from mtg_card_intel.retrieval import build_text_index
 
             build_text_index(

@@ -31,8 +31,10 @@ class WebAppTests(unittest.TestCase):
         self.store = SQLiteStore(self.settings.database_path)
         self.store.initialize()
         image_path = self.settings.images_dir / "bolt" / "bolt_root_normal.jpg?1783948679"
+        art_image_path = self.settings.images_dir / "bolt" / "bolt_root_art_crop.jpg?1783948679"
         image_path.parent.mkdir(parents=True, exist_ok=True)
         image_path.write_bytes(b"fake-image")
+        art_image_path.write_bytes(b"fake-art-image")
         self.store.replace_cards(
             [
                 {
@@ -152,10 +154,36 @@ class WebAppTests(unittest.TestCase):
                     "local_path": str(image_path),
                     "status": "downloaded",
                     "downloaded_at": "2026-10-26T12:00:00+00:00",
-                }
+                },
+                {
+                    "image_id": "bolt:root:art_crop",
+                    "card_id": "bolt",
+                    "face_index": None,
+                    "image_version": "art_crop",
+                    "remote_url": "https://img.example.test/bolt-art.jpg",
+                    "local_path": str(art_image_path),
+                    "status": "downloaded",
+                    "downloaded_at": "2026-10-26T12:00:00+00:00",
+                },
             ],
         )
         self.client = TestClient(create_app())
+
+    def _mark_image_index_fresh(self, *, set_codes: list[str], indexed_count: int = 1):
+        run_id = self.store.start_image_index_run(
+            model_name=self.settings.local_image_embedding_model,
+            image_version="art_crop",
+            set_scope=set_codes,
+            started_at="2026-10-26T12:00:00+00:00",
+        )
+        self.store.finish_image_index_run(
+            run_id,
+            indexed_count=indexed_count,
+            skipped_count=0,
+            failed_count=0,
+            status="completed",
+            ended_at="2026-10-26T12:05:00+00:00",
+        )
 
     def tearDown(self):
         self.tempdir.cleanup()
@@ -178,28 +206,96 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Scr", text)
         self.assertIn("AI", text)
         self.assertIn("Fall", text)
-        self.assertIn("Search by card name", text)
-        self.assertIn("Concept search", text)
-        self.assertIn("same idea in different words", text.lower())
-        self.assertIn('name="query_mode"', text)
+        self.assertIn("/art-search", text)
+
+    def test_art_search_page_renders_controls(self):
+        response = self.client.get("/art-search")
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Art concept search", text)
+        self.assertIn('action="/art-search"', text)
         self.assertIn('name="query"', text)
-        self.assertIn("Name: direct lookup by card title.", text)
-        self.assertIn("Filters", text)
+        self.assertIn('name="set_codes"', text)
+        self.assertIn('name="image_min_score"', text)
+        self.assertIn("Search art", text)
+        self.assertIn("cat in the art", text)
+
+    def test_art_search_requires_set_scope(self):
+        response = self.client.get(
+            "/art-search",
+            params={"query": "cat in the art", "top_k": 5},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Art concept search requires one or more set codes", response.text)
+
+    def test_art_search_blocks_when_index_is_not_ready(self):
+        response = self.client.get(
+            "/art-search",
+            params={"query": "cat in the art", "set_codes": "LEA", "top_k": 5},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Art concept search is not ready for LEA", text)
+        self.assertIn("uv run scraifall setup image-search --sets LEA", text)
+
+    def test_art_search_invokes_image_query_and_renders_art_result(self):
+        self._mark_image_index_fresh(set_codes=["lea"])
+
+        with patch(
+            "mtg_card_intel.web.app.find_cards_by_image_query",
+            return_value=[
+                CardMatch(
+                    card=self.store.fetch_card_by_id("bolt"),
+                    score=0.61,
+                    mode="image_semantic",
+                    explanation="Image concept match with cosine-derived score 0.610 from art_crop",
+                )
+            ],
+        ) as image_query_mock:
+            response = self.client.get(
+                "/art-search",
+                params={
+                    "query": "lightning in the sky",
+                    "set_codes": "LEA",
+                    "top_k": 5,
+                    "image_min_score": "0.20",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Art Gallery", text)
+        self.assertIn("/cards/bolt", text)
+        self.assertIn("/cached-images/bolt/bolt_root_normal.jpg", text)
+        self.assertIn("/cached-images/bolt/bolt_root_art_crop.jpg", text)
+        image_query_mock.assert_called_once_with(
+            query="lightning in the sky",
+            top_k=5,
+            set_codes=["lea"],
+            min_score=0.2,
+        )
+        self.assertIn("Art concept search", text)
+        self.assertIn("Search art", text)
+        self.assertIn('name="query"', text)
+        self.assertIn("Image min score", text)
         self.assertIn("Advanced", text)
-        self.assertIn("search-combo-bar", text)
-        self.assertIn("Use fuzzy fallback for name typos", text)
-        self.assertIn("Semantic min score", text)
-        self.assertIn("Searching concept index... This can take a moment on CPU.", text)
-        self.assertIn("show match details", text.lower())
+        self.assertIn("Show setup command", text)
+        self.assertIn(
+            "Searching local art concept index... This can take a moment on CPU.",
+            text,
+        )
         self.assertIn("Image corpus status", text)
         self.assertIn("Cards in current image corpus", text)
-        self.assertIn("System status", text)
+        self.assertIn("Image index status", text)
         self.assertIn("Model loaded in web process", text)
         self.assertIn("Not loaded yet", text)
-        self.assertIn("Relevant links", text)
-        self.assertIn("Dedicated search page", text)
-        self.assertIn("Show cache command", text)
-        self.assertIn("scraifall cache-images --corpus", text)
+        self.assertIn("Current scoped corpus", text)
+        self.assertIn("uv run scraifall setup image-search --sets LEA", text)
+        self.assertIn("art-results-grid", text)
+        self.assertNotIn("Lightning Bolt</a>", text)
 
     def test_search_page_renders_matching_cards(self):
         response = self.client.get(

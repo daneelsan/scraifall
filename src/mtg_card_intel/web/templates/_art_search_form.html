@@ -1,0 +1,86 @@
+<form class="search-form art-search-form" action="/art-search" method="get">
+  <div class="art-query-top-row">
+    <label class="field-group art-query-field" for="query">
+      <span>Art concept search</span>
+      <input
+        id="query"
+        name="query"
+        type="search"
+        aria-label="Art search query"
+        placeholder="Describe the art — e.g. cat in the art"
+        value="{{ controls.query }}"
+      />
+    </label>
+    <button class="art-search-submit" type="submit" data-art-search-submit>Search art</button>
+  </div>
+
+  <div class="art-search-actions-row">
+    <div class="field-group set-filter-group required-field-group">
+      <span>Sets <strong class="required-pill">Required</strong></span>
+      <div class="set-filter-row">
+        <input
+          id="set_codes"
+          name="set_codes"
+          type="search"
+          required
+          placeholder="Required set scope — e.g. LEA,DOM"
+          value="{{ controls.set_codes_input }}"
+        />
+        <button
+          class="secondary-button"
+          type="button"
+          data-art-setup-command-trigger
+          aria-expanded="false"
+          aria-controls="art-setup-helper"
+        >
+          Show setup command
+        </button>
+      </div>
+      <div id="art-setup-helper" class="image-cache-helper" hidden>
+        <p class="help-text">Build the offline art-search setup command for the sets in this field.</p>
+        <div class="image-cache-command-row">
+          <code data-art-setup-command-output>{{ art_search_setup_command(controls.set_codes_input) }}</code>
+          <button class="secondary-button" type="button" data-copy-art-setup-command>Copy</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p class="search-mode-hint help-text">
+    Art concept search uses a local image index over cached <code>art_crop</code> images.
+  </p>
+
+  <p class="search-loading-note" data-art-search-loading hidden aria-live="polite"></p>
+
+  <details class="control-group advanced-controls" open>
+    <summary>Advanced</summary>
+
+    <div class="controls-grid advanced-controls-grid">
+      <label class="field-group field-group-compact">
+        <span>Top results</span>
+        <input id="top_k" name="top_k" type="number" min="1" max="20" value="{{ controls.top_k }}" />
+      </label>
+
+      <label class="field-group semantic-threshold-field">
+        <span>Image min score</span>
+        <div class="semantic-threshold-control">
+          <input
+            id="image_min_score"
+            name="image_min_score"
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            value="{{ '%.2f'|format(controls.image_min_score if controls.image_min_score is not none else default_image_score_threshold) }}"
+            data-image-threshold-input
+          />
+          <output class="semantic-threshold-value" for="image_min_score" data-image-threshold-value>
+            {{ '%.2f'|format(controls.image_min_score if controls.image_min_score is not none else default_image_score_threshold) }}
+          </output>
+        </div>
+        <small class="help-text semantic-threshold-help">Lower = broader art matches, higher = stricter visual matches.</small>
+      </label>
+
+    </div>
+  </details>
+</form>
