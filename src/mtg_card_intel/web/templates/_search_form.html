@@ -21,16 +21,34 @@
     />
   </label>
 
-  <label class="field-group">
+  <div class="field-group set-filter-group">
     <span>Sets</span>
-    <input
-      id="set_codes"
-      name="set_codes"
-      type="search"
-      placeholder="Optional set filter — e.g. LEA,LEB"
-      value="{{ controls.set_codes_input }}"
-    />
-  </label>
+    <div class="set-filter-row">
+      <input
+        id="set_codes"
+        name="set_codes"
+        type="search"
+        placeholder="Optional set filter — e.g. LEA,LEB"
+        value="{{ controls.set_codes_input }}"
+      />
+      <button
+        class="secondary-button"
+        type="button"
+        data-cache-command-trigger
+        aria-expanded="false"
+        aria-controls="image-cache-helper"
+      >
+        Show cache command
+      </button>
+    </div>
+    <div id="image-cache-helper" class="image-cache-helper" hidden>
+      <p class="help-text">Show the offline image-corpus command for the sets currently in this field.</p>
+      <div class="image-cache-command-row">
+        <code data-cache-command-output>{{ image_cache_command(controls.set_codes_input) }}</code>
+        <button class="secondary-button" type="button" data-copy-cache-command>Copy</button>
+      </div>
+    </div>
+  </div>
 
   <fieldset class="control-group">
     <legend>Playground controls</legend>

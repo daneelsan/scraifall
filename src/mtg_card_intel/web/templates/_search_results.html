@@ -10,10 +10,15 @@
 
   {% if matches %}
     {% for match in matches %}
-    <div class="result-row">
+    <div class="result-row {{ match.card.rarity|rarity_class }}">
       {% set image_url = card_image_urls.get(match.card.scryfall_id) %}
       {% if image_url %}
-      <img class="card-thumb-image" src="{{ image_url }}" alt="{{ match.card.name }}" loading="lazy" />
+      <div class="card-thumb-stack">
+        <img class="card-thumb-image" src="{{ image_url }}" alt="{{ match.card.name }}" loading="lazy" />
+        <div class="card-hover-preview" aria-hidden="true">
+          <img class="card-hover-preview-image" src="{{ image_url }}" alt="{{ match.card.name }} enlarged preview" loading="lazy" />
+        </div>
+      </div>
       {% else %}
       <div class="card-thumb-placeholder">
         {% if match.card.has_image %}Img{% else %}No img{% endif %}
@@ -21,31 +26,36 @@
       {% endif %}
       <div class="result-copy">
         <div class="result-title-row">
-          <div>
-            <strong class="result-name">
+          <div class="result-heading">
+            <strong class="result-name-row">
               <a class="result-link" href="/cards/{{ match.card.scryfall_id }}">{{ match.card.name }}</a>
             </strong>
             <div class="result-type-line">{{ match.card.type_line or "Card" }}</div>
           </div>
           <div class="result-title-aside">
             {% if match.card.mana_cost %}
-            <span class="mana-pill">{{ match.card.mana_cost }}</span>
+            {{ match.card.mana_cost|mana_cost }}
             {% endif %}
           </div>
         </div>
         <div class="result-meta-row">
           {% if match.card.set_code %}
-          <span class="card-badge">{{ match.card.set_code|upper }}</span>
+          <span class="card-badge set-badge">{{ match.card.set_code|upper }}</span>
           {% endif %}
           {% if match.card.rarity %}
-          <span class="result-subtitle">{{ match.card.rarity|title }}</span>
+          <span class="card-badge rarity-badge {{ match.card.rarity|rarity_class }}">
+            {{ match.card.rarity|title }}
+          </span>
+          {% endif %}
+          {% if match.card.collector_number %}
+          <span class="result-subtitle">#{{ match.card.collector_number }}</span>
           {% endif %}
           {% if match.card.released_at %}
-          <span class="result-subtitle">{{ match.card.released_at }}</span>
+          <span class="result-subtitle">{{ match.card.released_at|release_year }}</span>
           {% endif %}
         </div>
         {% if match.card.oracle_text %}
-        <p class="oracle-snippet">{{ match.card.oracle_text }}</p>
+        <p class="oracle-snippet">{{ match.card.oracle_text|card_text }}</p>
         {% endif %}
         {% if not image_url %}
         <p class="image-corpus-note">

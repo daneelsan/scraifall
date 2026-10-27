@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from html import escape
 from pathlib import Path
+import re
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 
 from ..config import get_settings
 from ..ingest import get_image_cache_summary
@@ -19,6 +22,15 @@ from ..types import CardMatch, CardRecord, ImageCacheSummary
 
 WEB_ROOT = Path(__file__).resolve().parent
 TEMPLATES = Jinja2Templates(directory=str(WEB_ROOT / "templates"))
+MANA_SYMBOL_PATTERN = re.compile(r"\{([^}]+)\}")
+RARITY_CSS_CLASS = {
+    "common": "rarity-common",
+    "uncommon": "rarity-uncommon",
+    "rare": "rarity-rare",
+    "mythic": "rarity-mythic",
+    "special": "rarity-special",
+    "bonus": "rarity-bonus",
+}
 
 
 @dataclass(slots=True)
@@ -32,6 +44,118 @@ class SearchControls:
     fuzzy_name: bool = False
     has_image_only: bool = False
     show_explanations: bool = False
+
+
+def release_year(released_at: str | None) -> str:
+    """Return the release year portion of a YYYY-MM-DD date string."""
+
+    if not released_at:
+        return ""
+    return released_at.split("-", 1)[0]
+
+
+def image_cache_command(set_codes_input: str | None) -> str:
+    """Build the recommended CLI command for caching the current set selection."""
+
+    set_codes = _parse_set_codes(set_codes_input or "")
+    if not set_codes:
+        return (
+            "Add one or more set codes first, then run: "
+            "uv run scraifall-setup-web --image-corpus --image-sets LEA"
+        )
+    joined = ",".join(code.upper() for code in set_codes)
+    return f"uv run scraifall-setup-web --image-corpus --image-sets {joined}"
+
+
+def _mana_symbol_classes(symbol: str) -> str:
+    """Return CSS classes for one mana-like token such as ``R`` or ``2/W``."""
+
+    normalized = symbol.upper().strip()
+    classes = ["mana-symbol"]
+    if normalized in {"W", "U", "B", "R", "G"}:
+        classes.append(f"mana-{normalized.lower()}")
+    elif normalized == "C":
+        classes.append("mana-c")
+    elif normalized == "S":
+        classes.append("mana-s")
+    elif normalized in {"T", "Q"}:
+        classes.append("mana-action")
+    elif normalized == "E":
+        classes.append("mana-energy")
+    elif normalized == "CHAOS":
+        classes.append("mana-chaos")
+    elif normalized.replace("/", "").isdigit() or normalized.isdigit():
+        classes.append("mana-generic")
+    elif "/" in normalized or normalized.endswith("P"):
+        classes.append("mana-hybrid")
+        for color in "wubrg":
+            if color.upper() in normalized:
+                classes.append(f"mana-accent-{color}")
+    else:
+        classes.append("mana-generic")
+    return " ".join(classes)
+
+
+def _render_mana_symbol(symbol: str) -> str:
+    """Render one mana-like token into a styled HTML span."""
+
+    label_map = {
+        "T": "T",
+        "Q": "Q",
+        "E": "E",
+        "CHAOS": "C",
+    }
+    normalized = symbol.upper().strip()
+    label = label_map.get(normalized, normalized)
+    classes = _mana_symbol_classes(symbol)
+    return (
+        f'<span class="{classes}" title="{escape("{" + normalized + "}")}">'
+        f"{escape(label)}</span>"
+    )
+
+
+def render_mana_cost(text: str | None) -> Markup:
+    """Render a mana-cost string into styled HTML tokens."""
+
+    if not text:
+        return Markup("")
+    tokens = MANA_SYMBOL_PATTERN.findall(text)
+    if not tokens:
+        return Markup(f'<span class="mana-text">{escape(text)}</span>')
+    rendered = "".join(_render_mana_symbol(token) for token in tokens)
+    return Markup(f'<span class="mana-cost">{rendered}</span>')
+
+
+def render_card_text(text: str | None) -> Markup:
+    """Render Oracle-style text with inline mana symbols and line breaks."""
+
+    if not text:
+        return Markup("")
+    fragments: list[str] = []
+    cursor = 0
+    for match in MANA_SYMBOL_PATTERN.finditer(text):
+        if match.start() > cursor:
+            fragments.append(escape(text[cursor : match.start()]).replace("\n", "<br />"))
+        fragments.append(_render_mana_symbol(match.group(1)))
+        cursor = match.end()
+    if cursor < len(text):
+        fragments.append(escape(text[cursor:]).replace("\n", "<br />"))
+    return Markup("".join(fragments))
+
+
+def rarity_css_class(rarity: str | None) -> str:
+    """Map a Scryfall rarity label to a stable CSS class name."""
+
+    if not rarity:
+        return "rarity-default"
+    return RARITY_CSS_CLASS.get(rarity.lower(), "rarity-default")
+
+
+TEMPLATES.env.filters["mana_cost"] = render_mana_cost
+TEMPLATES.env.filters["card_text"] = render_card_text
+TEMPLATES.env.filters["rarity_class"] = rarity_css_class
+TEMPLATES.env.filters["release_year"] = release_year
+TEMPLATES.env.globals["image_cache_command"] = image_cache_command
 
 
 def _query_flag(request: Request, key: str) -> bool:
@@ -140,7 +264,11 @@ def _local_image_url(local_path: str | None) -> str | None:
         return None
     legacy_local_path = Path(local_path)
     clean_local_path = Path(local_path.split("?", 1)[0])
-    if legacy_local_path != clean_local_path and legacy_local_path.exists() and not clean_local_path.exists():
+    if (
+        legacy_local_path != clean_local_path
+        and legacy_local_path.exists()
+        and not clean_local_path.exists()
+    ):
         clean_local_path.parent.mkdir(parents=True, exist_ok=True)
         legacy_local_path.rename(clean_local_path)
     settings = get_settings()

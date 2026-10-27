@@ -4,13 +4,21 @@
 
 {% block content %}
 <section class="search-layout">
-  <article class="panel full-row">
+  <article class="panel full-row detail-hero {{ card.rarity|rarity_class }}">
     <div class="panel-header">
       <div>
-        <h1>{{ card.name }}</h1>
+        <div class="detail-name-row">
+          <h1>{{ card.name }}</h1>
+          {% if card.mana_cost %}
+          <div class="detail-mana-cost">{{ card.mana_cost|mana_cost }}</div>
+          {% endif %}
+        </div>
         <div class="detail-title-meta">
           <span class="result-type-line">{{ card.type_line or "Card" }}</span>
-          {% if card.set_code %}<span class="card-badge">{{ card.set_code|upper }}</span>{% endif %}
+          {% if card.set_code %}<span class="card-badge set-badge">{{ card.set_code|upper }}</span>{% endif %}
+          {% if card.rarity %}
+          <span class="card-badge rarity-badge {{ card.rarity|rarity_class }}">{{ card.rarity|title }}</span>
+          {% endif %}
           {% if card.collector_number %}<span class="result-subtitle">#{{ card.collector_number }}</span>{% endif %}
         </div>
       </div>
@@ -41,8 +49,8 @@
             {% endif %}
           </p>
           {% endif %}
-          {% if card.mana_cost %}<p><strong>Mana cost:</strong> <span class="mana-pill">{{ card.mana_cost }}</span></p>{% endif %}
-          {% if card.oracle_text %}<p class="oracle-snippet"><strong>Oracle text:</strong> {{ card.oracle_text }}</p>{% endif %}
+          {% if card.mana_cost %}<p><strong>Mana cost:</strong> {{ card.mana_cost|mana_cost }}</p>{% endif %}
+          {% if card.oracle_text %}<p class="oracle-snippet"><strong>Oracle text:</strong> {{ card.oracle_text|card_text }}</p>{% endif %}
           {% if card.flavor_text %}<p class="flavor-text"><strong>Flavor text:</strong> {{ card.flavor_text }}</p>{% endif %}
         </div>
       </div>
@@ -53,7 +61,7 @@
       <dl class="meta-list compact-list">
         <div><dt>Scryfall ID</dt><dd><code>{{ card.scryfall_id }}</code></dd></div>
         {% if card.oracle_id %}<div><dt>Oracle ID</dt><dd><code>{{ card.oracle_id }}</code></dd></div>{% endif %}
-        {% if card.released_at %}<div><dt>Released</dt><dd>{{ card.released_at }}</dd></div>{% endif %}
+          {% if card.released_at %}<div><dt>Released</dt><dd>{{ card.released_at|release_year }}</dd></div>{% endif %}
         {% if card.rarity %}<div><dt>Rarity</dt><dd>{{ card.rarity|title }}</dd></div>{% endif %}
         {% if card.layout %}<div><dt>Layout</dt><dd>{{ card.layout }}</dd></div>{% endif %}
         <div><dt>Has image metadata</dt><dd>{{ "Yes" if card.has_image else "No" }}</dd></div>

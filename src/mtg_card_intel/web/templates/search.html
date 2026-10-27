@@ -47,3 +47,60 @@
   </section>
 </section>
 {% endblock %}
+
+{% block scripts %}
+<script>
+  (() => {
+    const setInput = document.querySelector('#set_codes');
+    const helper = document.querySelector('#image-cache-helper');
+    const trigger = document.querySelector('[data-cache-command-trigger]');
+    const output = document.querySelector('[data-cache-command-output]');
+    const copyButton = document.querySelector('[data-copy-cache-command]');
+
+    if (!setInput || !helper || !trigger || !output) {
+      return;
+    }
+
+    const buildCommand = (rawValue) => {
+      const codes = rawValue
+        .split(',')
+        .map((value) => value.trim().toUpperCase())
+        .filter(Boolean);
+      if (!codes.length) {
+        return 'Add one or more set codes first, then run: uv run scraifall-setup-web --image-corpus --image-sets LEA';
+      }
+      return `uv run scraifall-setup-web --image-corpus --image-sets ${codes.join(',')}`;
+    };
+
+    const renderCommand = () => {
+      output.textContent = buildCommand(setInput.value);
+    };
+
+    trigger.addEventListener('click', () => {
+      const isOpen = !helper.hidden;
+      helper.hidden = isOpen;
+      trigger.setAttribute('aria-expanded', String(!isOpen));
+      if (!isOpen) {
+        renderCommand();
+      }
+    });
+
+    setInput.addEventListener('input', renderCommand);
+
+    if (copyButton) {
+      copyButton.addEventListener('click', async () => {
+        const command = output.textContent || '';
+        try {
+          await navigator.clipboard.writeText(command);
+          copyButton.textContent = 'Copied';
+          window.setTimeout(() => {
+            copyButton.textContent = 'Copy';
+          }, 1200);
+        } catch (_error) {
+          copyButton.textContent = 'Copy failed';
+        }
+      });
+    }
+  })();
+</script>
+{% endblock %}

@@ -182,6 +182,8 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Cards in current image corpus", text)
         self.assertIn("Relevant links", text)
         self.assertIn("Dedicated search page", text)
+        self.assertIn("Show cache command", text)
+        self.assertIn("scraifall-setup-web --image-corpus", text)
 
     def test_search_page_renders_matching_cards(self):
         response = self.client.get("/search", params={"name": "Lightning Bolt", "top_k": 3})
@@ -195,6 +197,11 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("/cards/bolt", text)
         self.assertIn("/cached-images/bolt/bolt_root_normal.jpg", text)
         self.assertIn("find_cards(name=&#34;Lightning Bolt&#34;, top_k=3)", text)
+        self.assertIn("mana-symbol mana-r", text)
+        self.assertIn("rarity-badge rarity-common", text)
+        self.assertIn("1993", text)
+        self.assertNotIn("1993-08-05", text)
+        self.assertIn("card-hover-preview", text)
 
     def test_search_page_supports_set_filter(self):
         response = self.client.get(
@@ -280,6 +287,8 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Oracle text:", text)
         self.assertIn("Scryfall ID", text)
         self.assertIn("Back to search", text)
+        self.assertIn("mana-symbol mana-r", text)
+        self.assertIn("<dd>1993</dd>", text)
 
     def test_card_detail_missing_returns_404_page(self):
         response = self.client.get("/cards/missing-card")
