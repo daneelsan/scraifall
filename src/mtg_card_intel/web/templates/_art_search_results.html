@@ -36,7 +36,7 @@
     </article>
     {% endfor %}
   </div>
-  {% else %}
+  {% elif not status_message %}
   <div class="empty-state">
     <p>No matching art found for this query and set scope.</p>
     <p class="muted">Try another prompt, lower the image min score, or change sets.</p>

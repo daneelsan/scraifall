@@ -511,6 +511,29 @@ class RetrievalTests(unittest.TestCase):
         self.assertFalse(report.rebuilt)
         self.assertEqual(report.indexed_count, 3)
 
+    def test_ensure_image_index_skips_when_broader_scope_already_covers_subset(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                set_codes=["10e", "m13"],
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            report = ensure_image_index(
+                image_version="art_crop",
+                set_codes=["10e"],
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+
+        self.assertFalse(report.rebuilt)
+        self.assertEqual(report.indexed_count, 2)
+
     def test_build_image_index_rebuild_only_clears_current_scope(self):
         fake_client = FakeImageClient()
         fake_provider = FakeImageProvider()

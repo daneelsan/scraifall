@@ -22,7 +22,12 @@ from ..embeddings import (
 )
 from ..ingest import get_image_cache_summary
 from ..index_state import read_text_index_state
-from ..retrieval import find_card_by_name, find_cards, find_cards_by_image_query
+from ..retrieval import (
+    _resolve_covering_image_index_run,
+    find_card_by_name,
+    find_cards,
+    find_cards_by_image_query,
+)
 from ..storage import SQLiteStore
 from ..types import CardMatch, CardRecord, ImageCacheSummary
 
@@ -479,20 +484,37 @@ def _image_index_state(
     settings = get_settings()
     store = SQLiteStore(settings.database_path)
     runtime = get_image_embedding_runtime_status(settings=settings)
-    latest_run = store.get_latest_completed_image_index_run(
-        model_name=settings.local_image_embedding_model,
-        image_version=image_version,
-        set_scope=set_codes,
-    )
     source_stats = store.fetch_image_embedding_source_stats(
         image_version=image_version,
         set_codes=set_codes,
     )
+    exact_run = store.get_latest_completed_image_index_run(
+        model_name=settings.local_image_embedding_model,
+        image_version=image_version,
+        set_scope=set_codes,
+    )
+    latest_run = _resolve_covering_image_index_run(
+        store,
+        model_name=settings.local_image_embedding_model,
+        image_version=image_version,
+        set_codes=set_codes,
+        source_stats=source_stats,
+    )
 
     if latest_run is None:
+        reason = "image index has not been built yet"
+        if exact_run is not None:
+            if int(exact_run["indexed_count"] or 0) != source_stats["cached_count"]:
+                reason = "cached image count changed"
+            elif (
+                source_stats["latest_downloaded_at"]
+                and exact_run["ended_at"]
+                and source_stats["latest_downloaded_at"] > exact_run["ended_at"]
+            ):
+                reason = "image corpus was updated after the last image-index run"
         return {
             "status": "missing",
-            "reason": "image index has not been built yet",
+            "reason": reason,
             "provider": runtime["provider"],
             "model_name": runtime["model_name"],
             "model_loaded": runtime["model_loaded"],
@@ -504,19 +526,9 @@ def _image_index_state(
             "set_scope": set_codes,
         }
 
-    reason = None
-    if int(latest_run["indexed_count"] or 0) != source_stats["cached_count"]:
-        reason = "cached image count changed"
-    elif (
-        source_stats["latest_downloaded_at"]
-        and latest_run["ended_at"]
-        and source_stats["latest_downloaded_at"] > latest_run["ended_at"]
-    ):
-        reason = "image corpus was updated after the last image-index run"
-
     return {
-        "status": "fresh" if reason is None else "stale",
-        "reason": reason,
+        "status": "fresh",
+        "reason": None,
         "provider": runtime["provider"],
         "model_name": runtime["model_name"],
         "model_loaded": runtime["model_loaded"],

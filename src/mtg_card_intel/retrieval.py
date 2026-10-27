@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from difflib import get_close_matches
+import json
 from typing import Any
 
 from .config import Settings, get_settings
@@ -140,31 +141,23 @@ def ensure_image_index(
     if provider_name is None:
         provider_name = settings.local_image_embedding_model
 
-    latest_run = store.get_latest_completed_image_index_run(
-        model_name=provider_name,
-        image_version=image_version,
-        set_scope=set_codes,
-    )
     source_stats = store.fetch_image_embedding_source_stats(
         image_version=image_version,
         set_codes=set_codes,
+    )
+    latest_run = _resolve_covering_image_index_run(
+        store,
+        model_name=provider_name,
+        image_version=image_version,
+        set_codes=set_codes,
+        source_stats=source_stats,
     )
 
     rebuild = False
     reason: str | None = None
     if latest_run is None:
         rebuild = True
-        reason = "image index has not been built yet"
-    elif int(latest_run["indexed_count"] or 0) != source_stats["cached_count"]:
-        rebuild = True
-        reason = "cached image count changed"
-    elif (
-        source_stats["latest_downloaded_at"]
-        and latest_run["ended_at"]
-        and source_stats["latest_downloaded_at"] > latest_run["ended_at"]
-    ):
-        rebuild = True
-        reason = "image corpus was updated after the last image-index run"
+        reason = "image index has not been built yet or does not cover the current scope"
 
     if rebuild:
         if verbose:
@@ -187,6 +180,62 @@ def ensure_image_index(
         indexed_count=int(latest_run["indexed_count"] or 0),
         rebuilt=False,
     )
+
+
+def _resolve_covering_image_index_run(
+    store: SQLiteStore,
+    *,
+    model_name: str,
+    image_version: str,
+    set_codes: list[str] | None,
+    source_stats: dict[str, Any],
+):
+    """Return the newest completed image-index run that covers the requested scope."""
+
+    requested_scope = set(set_codes or [])
+    exact_run = store.get_latest_completed_image_index_run(
+        model_name=model_name,
+        image_version=image_version,
+        set_scope=set_codes,
+    )
+    if _image_index_run_is_valid(exact_run, requested_scope=requested_scope, source_stats=source_stats):
+        return exact_run
+    if not requested_scope:
+        return None
+
+    for row in store.list_completed_image_index_runs(
+        model_name=model_name,
+        image_version=image_version,
+    ):
+        if _image_index_run_is_valid(
+            row,
+            requested_scope=requested_scope,
+            source_stats=source_stats,
+        ):
+            return row
+    return None
+
+
+def _image_index_run_is_valid(
+    row,
+    *,
+    requested_scope: set[str],
+    source_stats: dict[str, Any],
+) -> bool:
+    """Return whether one completed image-index run is fresh for the requested scope."""
+
+    if row is None:
+        return False
+    run_scope = set(json.loads(row["set_scope"] or "[]"))
+    if requested_scope and not requested_scope.issubset(run_scope):
+        return False
+    latest_downloaded_at = source_stats.get("latest_downloaded_at")
+    if latest_downloaded_at and row["ended_at"] and latest_downloaded_at > row["ended_at"]:
+        return False
+    cached_count = int(source_stats.get("cached_count") or 0)
+    if run_scope == requested_scope:
+        return int(row["indexed_count"] or 0) == cached_count
+    return int(row["indexed_count"] or 0) >= cached_count
 
 
 def find_card_by_name(

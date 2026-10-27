@@ -16,6 +16,7 @@ from .ingest import (
     sync_bulk_data,
 )
 from .retrieval import (
+    _resolve_covering_image_index_run,
     build_image_index,
     build_text_index,
     ensure_image_index,
@@ -82,14 +83,21 @@ def _print_image_index_status(*, image_version: str, set_codes: list[str]) -> No
     settings = get_settings()
     store = SQLiteStore(settings.database_path)
     store.initialize()
-    latest_run = store.get_latest_completed_image_index_run(
+    source_stats = store.fetch_image_embedding_source_stats(
+        image_version=image_version,
+        set_codes=set_codes,
+    )
+    exact_run = store.get_latest_completed_image_index_run(
         model_name=settings.local_image_embedding_model,
         image_version=image_version,
         set_scope=set_codes,
     )
-    source_stats = store.fetch_image_embedding_source_stats(
+    latest_run = _resolve_covering_image_index_run(
+        store,
+        model_name=settings.local_image_embedding_model,
         image_version=image_version,
         set_codes=set_codes,
+        source_stats=source_stats,
     )
     scope = _format_set_scope(set_codes)
 
@@ -190,9 +198,19 @@ def _image_index_status_payload(store: SQLiteStore, *, image_version: str, set_c
     )
 
     if latest_run is None:
+        reason = "image index has not been built yet"
+        if exact_run is not None:
+            if int(exact_run["indexed_count"] or 0) != source_stats["cached_count"]:
+                reason = "cached image count changed"
+            elif (
+                source_stats["latest_downloaded_at"]
+                and exact_run["ended_at"]
+                and source_stats["latest_downloaded_at"] > exact_run["ended_at"]
+            ):
+                reason = "image corpus was updated after the last image-index run"
         return {
             "status": "missing",
-            "reason": "image index has not been built yet",
+            "reason": reason,
             "collection_name": settings.art_collection_name,
             "provider": runtime["provider"],
             "model_name": runtime["model_name"],
@@ -202,20 +220,9 @@ def _image_index_status_payload(store: SQLiteStore, *, image_version: str, set_c
             "updated_at": None,
             "set_scope": set_codes,
         }
-
-    reason = None
-    if int(latest_run["indexed_count"] or 0) != source_stats["cached_count"]:
-        reason = "cached image count changed"
-    elif (
-        source_stats["latest_downloaded_at"]
-        and latest_run["ended_at"]
-        and source_stats["latest_downloaded_at"] > latest_run["ended_at"]
-    ):
-        reason = "image corpus was updated after the last image-index run"
-
     return {
-        "status": "fresh" if reason is None else "stale",
-        "reason": reason,
+        "status": "fresh",
+        "reason": None,
         "collection_name": settings.art_collection_name,
         "provider": runtime["provider"],
         "model_name": runtime["model_name"],

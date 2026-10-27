@@ -240,6 +240,39 @@ class WebAppTests(unittest.TestCase):
         text = response.text
         self.assertIn("Art concept search is not ready for LEA", text)
         self.assertIn("uv run scraifall setup image-search --sets LEA", text)
+        self.assertNotIn("No matching art found for this query and set scope.", text)
+
+    def test_art_search_allows_subset_when_broader_scope_was_indexed(self):
+        self._mark_image_index_fresh(set_codes=["lea", "dom"], indexed_count=2)
+
+        with patch(
+            "mtg_card_intel.web.app.find_cards_by_image_query",
+            return_value=[
+                CardMatch(
+                    card=self.store.fetch_card_by_id("bolt"),
+                    score=0.61,
+                    mode="image_semantic",
+                    explanation="Image concept match with cosine-derived score 0.610 from art_crop",
+                )
+            ],
+        ) as image_query_mock:
+            response = self.client.get(
+                "/art-search",
+                params={
+                    "query": "lightning in the sky",
+                    "set_codes": "LEA",
+                    "top_k": 5,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("/cards/bolt", response.text)
+        self.assertNotIn("Art concept search is not ready for LEA", response.text)
+        image_query_mock.assert_called_once_with(
+            query="lightning in the sky",
+            top_k=5,
+            set_codes=["lea"],
+        )
 
     def test_art_search_invokes_image_query_and_renders_art_result(self):
         self._mark_image_index_fresh(set_codes=["lea"])

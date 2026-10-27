@@ -414,6 +414,28 @@ class SQLiteStore:
             )
             return cursor.fetchone()
 
+    def list_completed_image_index_runs(
+        self,
+        *,
+        model_name: str,
+        image_version: str,
+    ) -> list[sqlite3.Row]:
+        """Return completed image-index runs for one model and image version."""
+
+        with connect(self.db_path) as conn:
+            cursor = conn.execute(
+                """
+                SELECT *
+                FROM image_index_runs
+                WHERE model_name = ?
+                  AND image_version = ?
+                  AND status = 'completed'
+                ORDER BY id DESC
+                """,
+                (model_name, image_version),
+            )
+            return cursor.fetchall()
+
     def replace_cards(
         self,
         cards: Iterable[dict[str, Any]],
