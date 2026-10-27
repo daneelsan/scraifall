@@ -24,25 +24,49 @@ from mtg_card_intel.storage import SQLiteStore
 class FakeCollection:
     def __init__(self):
         self.docs = {}
+        self.metadatas = {}
+        self.last_where = None
 
     def upsert(self, ids, documents, metadatas=None, embeddings=None):
-        for idx, doc in zip(ids, documents):
+        for index, (idx, doc) in enumerate(zip(ids, documents)):
             self.docs[idx] = doc
+            if metadatas is not None:
+                self.metadatas[idx] = metadatas[index]
 
-    def query(self, query_texts=None, query_embeddings=None, n_results=10):
+    def query(self, query_texts=None, query_embeddings=None, n_results=10, where=None):
+        self.last_where = where
         query = query_texts[0] if query_texts else ""
         if query_embeddings is not None or "kill" in query.lower() or "destroy" in query.lower():
-            ids = [["murder-new", "healer"]]
-            distances = [[0.1, 0.7]]
-            documents = [[self.docs.get("murder-new", ""), self.docs.get("healer", "")]]
+            candidate_ids = ["murder-new", "healer"]
+            candidate_distances = [0.1, 0.7]
         else:
-            ids = [["healer", "murder-new"]]
-            distances = [[0.2, 0.8]]
-            documents = [[self.docs.get("healer", ""), self.docs.get("murder-new", "")]]
+            candidate_ids = ["healer", "murder-new"]
+            candidate_distances = [0.2, 0.8]
+        filtered = [
+            (card_id, distance)
+            for card_id, distance in zip(candidate_ids, candidate_distances)
+            if self._matches_where(card_id, where)
+        ][:n_results]
+        ids = [[card_id for card_id, _ in filtered]]
+        distances = [[distance for _, distance in filtered]]
+        documents = [[self.docs.get(card_id, "") for card_id, _ in filtered]]
         return {"ids": ids, "distances": distances, "documents": documents}
 
     def delete(self, where=None):
         self.docs.clear()
+        self.metadatas.clear()
+
+    def _matches_where(self, card_id, where):
+        if where is None:
+            return True
+        metadata = self.metadatas.get(card_id, {})
+        if "$or" in where:
+            return any(self._matches_metadata(metadata, clause) for clause in where["$or"])
+        return self._matches_metadata(metadata, where)
+
+    @staticmethod
+    def _matches_metadata(metadata, clause):
+        return all(metadata.get(key) == value for key, value in clause.items())
 
 
 class FakeClient:
@@ -235,6 +259,25 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(hybrid[0].card.name, "Murder")
         self.assertEqual(hybrid[0].card.released_at, "2012-07-13")
         self.assertEqual(len({match.card.oracle_id for match in hybrid}), len(hybrid))
+
+    def test_semantic_search_pushes_set_filter_into_chroma(self):
+        fake_client = FakeClient()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            from mtg_card_intel.retrieval import build_text_index
+
+            provider = FakeProvider()
+            build_text_index(provider=provider, rebuild=True, settings=self.settings)
+            semantic = by_text_semantics(
+                "help creature",
+                filters={"set_codes": ["10e"]},
+                top_k=5,
+                min_score=0.1,
+                provider=provider,
+                settings=self.settings,
+            )
+
+        self.assertEqual(fake_client.collection.last_where, {"set_code": "10e"})
+        self.assertEqual([match.card.scryfall_id for match in semantic], ["healer"])
 
     def test_build_embedding_text_adds_structured_annotations(self):
         text = build_embedding_text(

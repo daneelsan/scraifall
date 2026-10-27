@@ -313,7 +313,13 @@ def by_text_semantics(
     threshold = min_score if min_score is not None else settings.semantic_score_threshold
     store = SQLiteStore(settings.database_path)
     allowed_ids = store.filter_card_ids(filters) if filters else None
-    raw = semantic_query(query, top_k=max(top_k * 5, top_k), provider=provider, settings=settings)
+    raw = semantic_query(
+        query,
+        top_k=max(top_k * 5, top_k),
+        where=_semantic_where(filters),
+        provider=provider,
+        settings=settings,
+    )
 
     ids = raw.get("ids", [[]])[0]
     distances = raw.get("distances", [[]])[0]
@@ -339,7 +345,25 @@ def by_text_semantics(
                 explanation=explanation,
             )
         )
-    return _dedupe_matches(store, results, top_k=top_k)
+    return _dedupe_matches(store, results, top_k=top_k, filters=filters)
+
+
+def _semantic_where(filters: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Build a Chroma metadata filter for semantic queries when possible.
+
+    The current Chroma metadata schema stores only a small subset of fields.
+    For now we push `set_codes` down into Chroma so scoped semantic search is
+    ranked within the selected sets instead of globally and filtered later.
+    """
+
+    if not filters:
+        return None
+    set_codes = [code for code in filters.get("set_codes", []) if code]
+    if not set_codes:
+        return None
+    if len(set_codes) == 1:
+        return {"set_code": set_codes[0]}
+    return {"$or": [{"set_code": code} for code in set_codes]}
 
 
 def by_hybrid(

@@ -284,6 +284,7 @@ def semantic_query(
     query: str,
     *,
     top_k: int,
+    where: dict[str, Any] | None = None,
     provider: str | EmbeddingProvider | None = None,
     settings: Settings | None = None,
 ):
@@ -293,7 +294,7 @@ def semantic_query(
     collection = get_text_collection(provider=provider, settings=settings)
     embedding_provider = resolve_provider(provider)
     query_embedding = embedding_provider.embed_query(query)
-    return collection.query(query_embeddings=[query_embedding], n_results=top_k)
+    return collection.query(query_embeddings=[query_embedding], n_results=top_k, where=where)
 
 
 def get_embedding_runtime_status(

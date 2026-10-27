@@ -188,6 +188,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Advanced", text)
         self.assertIn("search-combo-bar", text)
         self.assertIn("Use fuzzy fallback for name typos", text)
+        self.assertIn("Semantic min score", text)
         self.assertIn("Searching concept index... This can take a moment on CPU.", text)
         self.assertIn("show match details", text.lower())
         self.assertIn("Image corpus status", text)
@@ -303,6 +304,40 @@ class WebAppTests(unittest.TestCase):
             semantic="kill any monster",
             top_k=3,
             set_codes=[],
+        )
+
+    def test_search_page_passes_semantic_min_score(self):
+        mark_text_index_fresh(
+            provider="fake",
+            indexed_count=3,
+            source_run_id=1,
+            bulk_type="default_cards",
+            bulk_updated_at="2026-10-26T12:00:00+00:00",
+            settings=self.settings,
+        )
+
+        with patch("mtg_card_intel.web.app.find_cards", return_value=[]) as find_cards_mock:
+            response = self.client.get(
+                "/search",
+                params={
+                    "query_mode": "semantic",
+                    "query": "kill any monster",
+                    "top_k": 3,
+                    "semantic_min_score": "0.35",
+                    "set_codes": "LEA",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            "find_cards(semantic=&#34;kill any monster&#34;, top_k=3, set_codes=[&#39;lea&#39;], min_score=0.35)",
+            response.text,
+        )
+        find_cards_mock.assert_called_once_with(
+            semantic="kill any monster",
+            top_k=3,
+            set_codes=["lea"],
+            min_score=0.35,
         )
 
     def test_search_page_blocks_semantic_when_index_is_not_ready(self):

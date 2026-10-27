@@ -8,6 +8,8 @@
     const modeHint = document.querySelector('[data-search-mode-hint]');
     const fuzzyName = document.querySelector('[data-fuzzy-name]');
     const fuzzyField = document.querySelector('[data-fuzzy-field]');
+    const semanticThresholdInput = document.querySelector('[data-semantic-threshold-input]');
+    const semanticThresholdField = document.querySelector('[data-semantic-threshold-field]');
     const setInput = document.querySelector('#set_codes');
     const helper = document.querySelector('#image-cache-helper');
     const trigger = document.querySelector('[data-cache-command-trigger]');
@@ -50,6 +52,13 @@
         }
         if (!isNameMode) {
           fuzzyName.checked = false;
+        }
+      }
+      if (semanticThresholdInput) {
+        const isSemanticMode = activeMode() === 'semantic';
+        semanticThresholdInput.disabled = !isSemanticMode;
+        if (semanticThresholdField) {
+          semanticThresholdField.hidden = !isSemanticMode;
         }
       }
     };

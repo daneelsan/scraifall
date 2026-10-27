@@ -28,7 +28,7 @@ class Settings:
     default_bulk_type: str = "default_cards"
     default_image_version: str = "art_crop"
     stored_image_versions: tuple[str, ...] = field(default_factory=lambda: ("normal", "art_crop"))
-    semantic_score_threshold: float = 0.42
+    semantic_score_threshold: float = 0.30
     text_collection_name: str = DEFAULT_TEXT_COLLECTION
     art_collection_name: str = DEFAULT_ART_COLLECTION
     http_timeout_seconds: int = 60

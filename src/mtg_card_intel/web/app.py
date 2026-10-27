@@ -46,6 +46,8 @@ class SearchControls:
     semantic: str = ""
     set_codes_input: str = ""
     top_k: int = 5
+    semantic_min_score: float | None = None
+    semantic_min_score_input: str = ""
     fuzzy_name: bool = False
     has_image_only: bool = False
     show_explanations: bool = False
@@ -197,6 +199,16 @@ def _parse_controls(request: Request) -> SearchControls:
         top_k = 5
     top_k = max(1, min(top_k, 20))
 
+    semantic_min_score_input = request.query_params.get("semantic_min_score", "").strip()
+    semantic_min_score = None
+    if semantic_min_score_input:
+        try:
+            parsed_min_score = float(semantic_min_score_input)
+        except ValueError:
+            semantic_min_score = None
+        else:
+            semantic_min_score = max(0.0, min(parsed_min_score, 1.0))
+
     query_mode = request.query_params.get("query_mode", "").strip().lower()
     if query_mode not in {"name", "oracle", "semantic"}:
         query_mode = ""
@@ -232,6 +244,8 @@ def _parse_controls(request: Request) -> SearchControls:
         semantic=semantic,
         set_codes_input=request.query_params.get("set_codes", "").strip(),
         top_k=top_k,
+        semantic_min_score=semantic_min_score,
+        semantic_min_score_input=semantic_min_score_input,
         fuzzy_name=_query_flag(request, "fuzzy_name"),
         has_image_only=_query_flag(request, "has_image_only"),
         show_explanations=_query_flag(request, "show_explanations"),
@@ -272,11 +286,14 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
                 f"`{semantic_index_command()}` first, or use "
                 f"`{semantic_index_command(force=True)}` for a full rebuild."
             )
-        matches = find_cards(
+        semantic_kwargs: dict[str, Any] = dict(
             semantic=controls.semantic,
             top_k=controls.top_k,
             set_codes=set_codes,
         )
+        if controls.semantic_min_score is not None:
+            semantic_kwargs["min_score"] = controls.semantic_min_score
+        matches = find_cards(**semantic_kwargs)
     elif has_oracle_query:
         matches = find_cards(oracle=controls.oracle, top_k=controls.top_k, set_codes=set_codes)
     else:
@@ -319,6 +336,8 @@ def _build_example_call(controls: SearchControls) -> str:
     set_codes = _parse_set_codes(controls.set_codes_input)
     if set_codes:
         call_parts.append(f"set_codes={set_codes!r}")
+    if controls.semantic is not None and controls.semantic_min_score is not None:
+        call_parts.append(f"min_score={controls.semantic_min_score:.2f}")
     if controls.has_image_only:
         call_parts.append("has_image=True")
     if controls.fuzzy_name and controls.query_mode == "name" and controls.name:
