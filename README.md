@@ -557,7 +557,7 @@ print(fuzzy.name)
 
 General retrieval entrypoint. It uses a structured keyword-argument style for notebooks and programmatic use. Supported retrieval routes are `name`, literal Oracle text, semantic Oracle text, and structured `filters`.
 
-For semantic queries, the project now also supports an **optional MTG lingo normalization layer**. This is designed for community gameplay vocabulary such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`. It is **query-side only** in this milestone: it rewrites the semantic query before embedding, but it does not change `name` search, literal `oracle` search, or web behavior yet.
+For semantic queries, the project now also supports an **optional MTG lingo normalization layer**. This is designed for community gameplay vocabulary such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`. It is **query-side only**: it rewrites the semantic query before embedding, does not change `name` search or literal `oracle` search, and is exposed in the web UI as an opt-in `Interpret MTG slang` control on `/search`.
 
 Structured Oracle-text search:
 
@@ -620,7 +620,9 @@ results = find_cards(name="Soul", top_k=10)
 
 ### `find_cards_by_art_tag`
 
-Find cards using art tags stored in the local database.
+Experimental/manual helper for cards whose art tags were inserted into SQLite out-of-band.
+
+The repository currently **does not** include a production art-tag ingestion pipeline. In normal day-to-day use, prefer `find_cards_by_image_query(...)` for visual retrieval. `find_cards_by_art_tag(...)` is mainly useful for tests, one-off manual experiments, or future tag-ingestion work.
 
 ```python
 from mtg_card_intel import find_cards_by_art_tag

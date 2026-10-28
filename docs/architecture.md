@@ -444,7 +444,7 @@ It supports structured usage like:
 - `find_cards(semantic="blink creatures", normalize_mtg_lingo=True)`
 - `find_cards(colors=["B"], mv=3)`
 
-For semantic queries only, the backend now has an optional **MTG lingo normalization layer**. This layer is query-side and data-driven: it detects enabled community gameplay terms such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`, then rewrites the semantic query into a more MTG-aware phrasing before embedding. It does not modify `name` lookup, literal `oracle` lookup, or web-route behavior in this milestone.
+For semantic queries only, the backend now has an optional **MTG lingo normalization layer**. This layer is query-side and data-driven: it detects enabled community gameplay terms such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`, then rewrites the semantic query into a more MTG-aware phrasing before embedding. It does not modify `name` lookup or literal `oracle` lookup, and the web layer exposes it as an opt-in semantic-only control with a small query-interpretation panel.
 
 ### Retrieval dispatch flow
 
@@ -561,7 +561,7 @@ That means:
 - the retrieval API exists for art tags
 - the real pipeline for populating those tags is still incomplete
 
-Notebook 05 now uses the local image corpus plus image embeddings for text-to-art retrieval, while tag ingestion remains partial.
+Notebook 05 now focuses on the local image corpus plus image embeddings for text-to-art retrieval. Tag-based retrieval remains manual/experimental until a real ingestion pipeline exists.
 
 ### Planned visual-search progression
 
