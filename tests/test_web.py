@@ -435,6 +435,156 @@ class WebAppTests(unittest.TestCase):
             set_codes=[],
         )
 
+    def test_search_page_renders_mtg_lingo_toggle_for_semantic_mode(self):
+        mark_text_index_fresh(
+            provider="fake",
+            indexed_count=3,
+            source_run_id=1,
+            bulk_type="default_cards",
+            bulk_updated_at="2026-10-26T12:00:00+00:00",
+            settings=self.settings,
+        )
+
+        with patch("mtg_card_intel.web.app.find_cards", return_value=[]):
+            response = self.client.get(
+                "/search",
+                params={"query_mode": "semantic", "query": "blink creatures"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Interpret MTG slang", text)
+        self.assertIn('name="normalize_mtg_lingo"', text)
+        self.assertIn("mana dork", text)
+
+    def test_search_page_semantic_toggle_passes_normalize_flag(self):
+        mark_text_index_fresh(
+            provider="fake",
+            indexed_count=3,
+            source_run_id=1,
+            bulk_type="default_cards",
+            bulk_updated_at="2026-10-26T12:00:00+00:00",
+            settings=self.settings,
+        )
+
+        with patch("mtg_card_intel.web.app.find_cards", return_value=[]) as find_cards_mock:
+            response = self.client.get(
+                "/search",
+                params={
+                    "query_mode": "semantic",
+                    "query": "blink creatures",
+                    "normalize_mtg_lingo": "1",
+                    "top_k": 5,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            "find_cards(semantic=&#34;blink creatures&#34;, top_k=5, normalize_mtg_lingo=True)",
+            response.text,
+        )
+        find_cards_mock.assert_called_once_with(
+            semantic="blink creatures",
+            top_k=5,
+            set_codes=[],
+            normalize_mtg_lingo=True,
+        )
+
+    def test_search_page_semantic_query_shows_interpretation_panel_when_lingo_is_off(self):
+        mark_text_index_fresh(
+            provider="fake",
+            indexed_count=3,
+            source_run_id=1,
+            bulk_type="default_cards",
+            bulk_updated_at="2026-10-26T12:00:00+00:00",
+            settings=self.settings,
+        )
+
+        with patch("mtg_card_intel.web.app.find_cards", return_value=[]):
+            response = self.client.get(
+                "/search",
+                params={"query_mode": "semantic", "query": "kill any monster", "top_k": 5},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Query interpretation", text)
+        self.assertIn("Original query", text)
+        self.assertIn("Concept query used", text)
+        self.assertIn("MTG slang interpretation is off.", text)
+        self.assertIn("kill any monster", text)
+
+    def test_search_page_semantic_query_shows_lingo_interpretation_details(self):
+        mark_text_index_fresh(
+            provider="fake",
+            indexed_count=3,
+            source_run_id=1,
+            bulk_type="default_cards",
+            bulk_updated_at="2026-10-26T12:00:00+00:00",
+            settings=self.settings,
+        )
+
+        with patch("mtg_card_intel.web.app.find_cards", return_value=[]):
+            response = self.client.get(
+                "/search",
+                params={
+                    "query_mode": "semantic",
+                    "query": "blink creatures",
+                    "normalize_mtg_lingo": "1",
+                    "show_explanations": "1",
+                    "top_k": 5,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Query interpretation", text)
+        self.assertIn("MTG slang normalization applied.", text)
+        self.assertIn("Detected MTG slang", text)
+        self.assertIn("blink", text)
+        self.assertIn("exile and return a permanent", text)
+        self.assertIn("matched alias", text)
+
+    def test_search_page_name_mode_ignores_mtg_lingo_flag(self):
+        with patch("mtg_card_intel.web.app.find_cards", return_value=[]) as find_cards_mock:
+            response = self.client.get(
+                "/search",
+                params={
+                    "query_mode": "name",
+                    "query": "Lightning Bolt",
+                    "normalize_mtg_lingo": "1",
+                    "top_k": 5,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("normalize_mtg_lingo=True", response.text)
+        find_cards_mock.assert_called_once_with(
+            name="Lightning Bolt",
+            top_k=5,
+            set_codes=[],
+        )
+
+    def test_search_page_oracle_mode_ignores_mtg_lingo_flag(self):
+        with patch("mtg_card_intel.web.app.find_cards", return_value=[]) as find_cards_mock:
+            response = self.client.get(
+                "/search",
+                params={
+                    "query_mode": "oracle",
+                    "query": "destroy target creature",
+                    "normalize_mtg_lingo": "1",
+                    "top_k": 5,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("normalize_mtg_lingo=True", response.text)
+        find_cards_mock.assert_called_once_with(
+            oracle="destroy target creature",
+            top_k=5,
+            set_codes=[],
+        )
+
     def test_search_page_passes_semantic_min_score(self):
         mark_text_index_fresh(
             provider="fake",

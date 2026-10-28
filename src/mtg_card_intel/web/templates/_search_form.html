@@ -71,18 +71,6 @@
     <legend>Filters</legend>
 
     <div class="controls-grid">
-      <label class="toggle-field fuzzy-name-field" data-fuzzy-field {% if controls.query_mode != "name" %}hidden{% endif %}>
-        <input
-          type="checkbox"
-          name="fuzzy_name"
-          value="1"
-          data-fuzzy-name
-          {% if controls.fuzzy_name %}checked{% endif %}
-          {% if controls.query_mode != "name" %}disabled{% endif %}
-        />
-        <span>Use fuzzy fallback for name typos</span>
-      </label>
-
       <label class="toggle-field">
         <input type="checkbox" name="has_image_only" value="1" {% if controls.has_image_only %}checked{% endif %} />
         <span>Only show cards with cached local images</span>
@@ -94,37 +82,82 @@
   <details class="control-group advanced-controls">
     <summary>Advanced</summary>
 
-    <div class="controls-grid advanced-controls-grid">
-      <label class="field-group field-group-compact">
-        <span>Top results</span>
-        <input id="top_k" name="top_k" type="number" min="1" max="20" value="{{ controls.top_k }}" />
-      </label>
+    <div class="advanced-controls-grid">
+      <section class="advanced-section">
+        <p class="advanced-section-title">General</p>
+        <div class="controls-grid advanced-section-grid">
+          <label class="field-group field-group-compact">
+            <span>Top results</span>
+            <input id="top_k" name="top_k" type="number" min="1" max="20" value="{{ controls.top_k }}" />
+          </label>
 
-      <label class="field-group semantic-threshold-field" data-semantic-threshold-field {% if controls.query_mode != "semantic" %}hidden{% endif %}>
-        <span>Semantic min score</span>
-        <div class="semantic-threshold-control">
-          <input
-            id="semantic_min_score"
-            name="semantic_min_score"
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value="{{ '%.2f'|format(controls.semantic_min_score if controls.semantic_min_score is not none else default_semantic_score_threshold) }}"
-            data-semantic-threshold-input
-            {% if controls.query_mode != "semantic" %}disabled{% endif %}
-          />
-          <output class="semantic-threshold-value" for="semantic_min_score" data-semantic-threshold-value>
-            {{ '%.2f'|format(controls.semantic_min_score if controls.semantic_min_score is not none else default_semantic_score_threshold) }}
-          </output>
+          <label class="toggle-field">
+            <input type="checkbox" name="show_explanations" value="1" {% if controls.show_explanations %}checked{% endif %} />
+            <span>Show match details</span>
+          </label>
         </div>
-        <small class="help-text semantic-threshold-help">Lower = more results, higher = stricter matches.</small>
-      </label>
+      </section>
 
-      <label class="toggle-field">
-        <input type="checkbox" name="show_explanations" value="1" {% if controls.show_explanations %}checked{% endif %} />
-        <span>Show match details</span>
-      </label>
+      <section class="advanced-section" data-name-advanced-group {% if controls.query_mode != "name" %}hidden{% endif %}>
+        <p class="advanced-section-title">Name search</p>
+        <div class="controls-grid advanced-section-grid">
+          <label class="toggle-field fuzzy-name-field" data-fuzzy-field>
+            <input
+              type="checkbox"
+              name="fuzzy_name"
+              value="1"
+              data-fuzzy-name
+              {% if controls.fuzzy_name %}checked{% endif %}
+              {% if controls.query_mode != "name" %}disabled{% endif %}
+            />
+            <span>Use fuzzy fallback for name typos</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="advanced-section" data-semantic-advanced-group {% if controls.query_mode != "semantic" %}hidden{% endif %}>
+        <p class="advanced-section-title">Concept search</p>
+        <div class="controls-grid advanced-section-grid">
+          <label class="field-group semantic-threshold-field" data-semantic-threshold-field>
+            <span>Semantic min score</span>
+            <div class="semantic-threshold-control">
+              <input
+                id="semantic_min_score"
+                name="semantic_min_score"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                value="{{ '%.2f'|format(controls.semantic_min_score if controls.semantic_min_score is not none else default_semantic_score_threshold) }}"
+                data-semantic-threshold-input
+                {% if controls.query_mode != "semantic" %}disabled{% endif %}
+              />
+              <output class="semantic-threshold-value" for="semantic_min_score" data-semantic-threshold-value>
+                {{ '%.2f'|format(controls.semantic_min_score if controls.semantic_min_score is not none else default_semantic_score_threshold) }}
+              </output>
+            </div>
+            <small class="help-text semantic-threshold-help">Lower = more results, higher = stricter matches.</small>
+          </label>
+
+          <div class="field-group semantic-lingo-group" data-semantic-lingo-field>
+            <label class="toggle-field semantic-lingo-field">
+              <input
+                type="checkbox"
+                name="normalize_mtg_lingo"
+                value="1"
+                data-semantic-lingo
+                {% if controls.normalize_mtg_lingo %}checked{% endif %}
+                {% if controls.query_mode != "semantic" %}disabled{% endif %}
+              />
+              <span>Interpret MTG slang</span>
+            </label>
+
+            <small class="help-text semantic-lingo-help" data-semantic-lingo-help>
+              Useful for queries like <code>blink</code>, <code>wrath</code>, <code>mana dork</code>, <code>aristocrats</code>, <code>loot</code>, and <code>rummage</code>.
+            </small>
+          </div>
+        </div>
+      </section>
     </div>
   </details>
 </form>

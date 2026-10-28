@@ -8,9 +8,13 @@
     const modeHint = document.querySelector('[data-search-mode-hint]');
     const fuzzyName = document.querySelector('[data-fuzzy-name]');
     const fuzzyField = document.querySelector('[data-fuzzy-field]');
+    const nameAdvancedGroup = document.querySelector('[data-name-advanced-group]');
     const semanticThresholdInput = document.querySelector('[data-semantic-threshold-input]');
     const semanticThresholdField = document.querySelector('[data-semantic-threshold-field]');
     const semanticThresholdValue = document.querySelector('[data-semantic-threshold-value]');
+    const semanticLingo = document.querySelector('[data-semantic-lingo]');
+    const semanticLingoField = document.querySelector('[data-semantic-lingo-field]');
+    const semanticAdvancedGroup = document.querySelector('[data-semantic-advanced-group]');
     const setInput = document.querySelector('#set_codes');
     const helper = document.querySelector('#image-cache-helper');
     const trigger = document.querySelector('[data-cache-command-trigger]');
@@ -56,6 +60,9 @@
       if (fuzzyName) {
         const isNameMode = activeMode() === 'name';
         fuzzyName.disabled = !isNameMode;
+        if (nameAdvancedGroup) {
+          nameAdvancedGroup.hidden = !isNameMode;
+        }
         if (fuzzyField) {
           fuzzyField.hidden = !isNameMode;
         }
@@ -66,10 +73,23 @@
       if (semanticThresholdInput) {
         const isSemanticMode = activeMode() === 'semantic';
         semanticThresholdInput.disabled = !isSemanticMode;
+        if (semanticAdvancedGroup) {
+          semanticAdvancedGroup.hidden = !isSemanticMode;
+        }
         if (semanticThresholdField) {
           semanticThresholdField.hidden = !isSemanticMode;
         }
         syncSemanticThresholdLabel();
+      }
+      if (semanticLingo) {
+        const isSemanticMode = activeMode() === 'semantic';
+        semanticLingo.disabled = !isSemanticMode;
+        if (semanticLingoField) {
+          semanticLingoField.hidden = !isSemanticMode;
+        }
+        if (!isSemanticMode) {
+          semanticLingo.checked = false;
+        }
       }
     };
 

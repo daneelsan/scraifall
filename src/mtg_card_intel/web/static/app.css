@@ -304,7 +304,29 @@ main.shell {
 }
 
 .advanced-controls-grid {
+  display: grid;
   margin-top: 0.8rem;
+  gap: 0.8rem;
+}
+
+.advanced-section {
+  padding: 0.85rem 0.95rem 0.95rem;
+  border: 1px solid #d8dde6;
+  border-radius: 12px;
+  background: #fbfcfe;
+}
+
+.advanced-section-title {
+  margin: 0 0 0.65rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #607086;
+}
+
+.advanced-section-grid {
+  gap: 0.8rem 1rem;
 }
 
 .controls-grid {
@@ -319,8 +341,12 @@ main.shell {
   gap: 0.35rem;
 }
 
+.field-group > .toggle-field {
+  margin: 0;
+}
+
 .field-group-compact {
-  max-width: 8rem;
+  max-width: 9rem;
 }
 
 .field-group span {
@@ -364,7 +390,24 @@ main.shell {
   font-size: 0.84rem;
 }
 
-.field-group input {
+.semantic-lingo-group {
+  grid-column: 1 / -1;
+  gap: 0.32rem;
+  max-width: 32rem;
+}
+
+.semantic-lingo-help {
+  padding-left: 1.5rem;
+  font-size: 0.88rem;
+}
+
+.advanced-section .toggle-field {
+  min-height: 2.5rem;
+}
+
+.field-group > input,
+.field-group > select,
+.field-group > textarea {
   width: 100%;
 }
 
@@ -511,6 +554,15 @@ main.shell {
 .compact-list {
   display: grid;
   gap: 0.8rem;
+}
+
+.query-interpretation-list {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.query-interpretation-list code {
+  white-space: normal;
+  word-break: break-word;
 }
 
 .status-panel .compact-list {

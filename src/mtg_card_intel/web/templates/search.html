@@ -23,6 +23,46 @@
   </section>
 
   <section class="content-grid">
+    {% if query_interpretation %}
+    <article class="panel full-row query-interpretation-panel">
+      <div class="panel-header">
+        <h2>Query interpretation</h2>
+        <span class="muted">Concept search</span>
+      </div>
+
+      <dl class="meta-list compact-list query-interpretation-list">
+        <div>
+          <dt>Original query</dt>
+          <dd><code>{{ query_interpretation.original_query }}</code></dd>
+        </div>
+        <div>
+          <dt>Concept query used</dt>
+          <dd><code>{{ query_interpretation.concept_query_used }}</code></dd>
+        </div>
+        <div>
+          <dt>MTG slang</dt>
+          <dd>{{ "On" if query_interpretation.mtg_slang_enabled else "Off" }}</dd>
+        </div>
+        <div>
+          <dt>Status</dt>
+          <dd>{{ query_interpretation.status_note }}</dd>
+        </div>
+        {% if query_interpretation.mtg_slang_enabled and query_interpretation.detected_labels %}
+        <div>
+          <dt>Detected MTG slang</dt>
+          <dd>{{ query_interpretation.detected_labels|join(", ") }}</dd>
+        </div>
+        {% endif %}
+        {% if controls.show_explanations and query_interpretation.debug_notes %}
+        <div>
+          <dt>Debug notes</dt>
+          <dd>{{ query_interpretation.debug_notes|join("; ") }}</dd>
+        </div>
+        {% endif %}
+      </dl>
+    </article>
+    {% endif %}
+
     {% include "_search_results.html" %}
 
     <details class="panel full-row collapsible-panel">

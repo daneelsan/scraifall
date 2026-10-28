@@ -23,6 +23,7 @@ from ..embeddings import (
 )
 from ..ingest import get_image_cache_summary
 from ..index_state import read_text_index_state
+from ..lingo import get_mtg_lingo_entries, normalize_mtg_query
 from ..retrieval import (
     _resolve_covering_image_index_run,
     find_card_by_name,
@@ -58,6 +59,7 @@ class SearchControls:
     top_k: int = 5
     semantic_min_score: float | None = None
     semantic_min_score_input: str = ""
+    normalize_mtg_lingo: bool = False
     fuzzy_name: bool = False
     has_image_only: bool = False
     show_explanations: bool = False
@@ -281,6 +283,9 @@ def _parse_controls(request: Request) -> SearchControls:
         top_k=top_k,
         semantic_min_score=semantic_min_score,
         semantic_min_score_input=semantic_min_score_input,
+        normalize_mtg_lingo=(
+            _query_flag(request, "normalize_mtg_lingo") and query_mode == "semantic"
+        ),
         fuzzy_name=_query_flag(request, "fuzzy_name"),
         has_image_only=_query_flag(request, "has_image_only"),
         show_explanations=_query_flag(request, "show_explanations"),
@@ -355,6 +360,8 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
             top_k=controls.top_k,
             set_codes=set_codes,
         )
+        if controls.normalize_mtg_lingo:
+            semantic_kwargs["normalize_mtg_lingo"] = True
         if controls.semantic_min_score is not None:
             semantic_kwargs["min_score"] = controls.semantic_min_score
         matches = find_cards(**semantic_kwargs)
@@ -402,11 +409,55 @@ def _build_example_call(controls: SearchControls) -> str:
         call_parts.append(f"set_codes={set_codes!r}")
     if controls.semantic is not None and controls.semantic_min_score is not None:
         call_parts.append(f"min_score={controls.semantic_min_score:.2f}")
+    if controls.semantic and controls.query_mode == "semantic" and controls.normalize_mtg_lingo:
+        call_parts.append("normalize_mtg_lingo=True")
     if controls.has_image_only:
         call_parts.append("has_image=True")
     if controls.fuzzy_name and controls.query_mode == "name" and controls.name:
         call_parts.append("# web fallback: fuzzy_name=True")
     return "find_cards(" + ", ".join(call_parts) + ")"
+
+
+def _build_query_interpretation(controls: SearchControls) -> dict[str, Any] | None:
+    """Build a small semantic-query interpretation payload for the template."""
+
+    if controls.query_mode != "semantic" or not controls.semantic:
+        return None
+
+    interpretation: dict[str, Any] = {
+        "original_query": controls.semantic,
+        "concept_query_used": controls.semantic,
+        "normalized_query": controls.semantic,
+        "mtg_slang_enabled": controls.normalize_mtg_lingo,
+        "detected_labels": [],
+        "debug_notes": [],
+        "status_note": "MTG slang interpretation is off.",
+    }
+    if not controls.normalize_mtg_lingo:
+        return interpretation
+
+    normalized = normalize_mtg_query(controls.semantic)
+    label_lookup = {
+        entry.concept_id: entry.canonical_label for entry in get_mtg_lingo_entries()
+    }
+    detected_labels = [
+        label_lookup.get(concept_id, concept_id.replace("_", " "))
+        for concept_id in normalized.detected_concepts
+    ]
+    interpretation.update(
+        {
+            "concept_query_used": normalized.semantic_query or controls.semantic,
+            "normalized_query": normalized.normalized_query or controls.semantic,
+            "detected_labels": detected_labels,
+            "debug_notes": normalized.debug_notes,
+            "status_note": (
+                "No MTG slang normalization applied."
+                if not detected_labels
+                else "MTG slang normalization applied."
+            ),
+        }
+    )
+    return interpretation
 
 
 def _build_art_example_call(controls: ArtSearchControls) -> str:
@@ -699,6 +750,7 @@ def create_app() -> FastAPI:
         matches: list[CardMatch] = []
         status_message: str | None = None
         card_image_urls: dict[str, str] = {}
+        query_interpretation = _build_query_interpretation(controls)
         has_query = bool(controls.name or controls.oracle or controls.semantic)
         if settings.database_path.exists() and has_query:
             matches, status_message = _search_results(controls)
@@ -716,6 +768,7 @@ def create_app() -> FastAPI:
                 "status_message": status_message,
                 "result_count": len(matches),
                 "example_call": _build_example_call(controls),
+                "query_interpretation": query_interpretation,
             },
         )
 
