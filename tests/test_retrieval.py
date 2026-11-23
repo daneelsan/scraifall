@@ -562,6 +562,35 @@ class RetrievalTests(unittest.TestCase):
 
         self.assertEqual([match.card.scryfall_id for match in matches], ["murder-old"])
 
+    def test_find_similar_card_art_accepts_cleaned_cached_image_path(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        with connect(self.settings.database_path) as conn:
+            conn.execute(
+                "UPDATE images SET local_path = ? WHERE image_id = ?",
+                (
+                    str(self.settings.images_dir / "healer_cat_art_crop.jpg?1783948679"),
+                    "healer-art",
+                ),
+            )
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            matches = find_similar_card_art(
+                "healer",
+                top_k=5,
+                min_score=0.0,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+
+        self.assertEqual([match.card.scryfall_id for match in matches], ["murder-old"])
+
     def test_find_cards_by_similar_image_raises_for_missing_file(self):
         with self.assertRaises(FileNotFoundError):
             find_cards_by_similar_image(

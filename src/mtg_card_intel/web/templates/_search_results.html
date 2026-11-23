@@ -12,6 +12,7 @@
     {% for match in matches %}
     <div class="result-row {{ match.card.rarity|rarity_class }}">
       {% set image_url = card_image_urls.get(match.card.scryfall_id) %}
+      {% set similar_art_url = similar_art_search_urls.get(match.card.scryfall_id) %}
       {% if image_url %}
       <div class="card-thumb-stack">
         <img class="card-thumb-image" src="{{ image_url }}" alt="{{ match.card.name }}" loading="lazy" />
@@ -64,6 +65,11 @@
           {% else %}
           No image metadata is available for this card.
           {% endif %}
+        </p>
+        {% endif %}
+        {% if similar_art_url %}
+        <p class="result-inline-actions">
+          <a class="text-link" href="{{ similar_art_url }}">Find similar art</a>
         </p>
         {% endif %}
         {% if controls.show_explanations and match.explanation %}

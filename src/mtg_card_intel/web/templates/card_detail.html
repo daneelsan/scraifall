@@ -24,6 +24,9 @@
       </div>
       <div class="detail-actions">
         <a class="text-link" href="/search?name={{ card.name | urlencode }}">Back to search</a>
+        {% if similar_art_search_url %}
+        <a class="text-link" href="{{ similar_art_search_url }}">Find similar art</a>
+        {% endif %}
         <a class="text-link" href="/">Playground</a>
       </div>
     </div>

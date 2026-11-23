@@ -2,7 +2,13 @@
   <div class="panel-header art-results-header">
     <div>
       <h2>Art Gallery</h2>
-      <p class="muted art-results-subtitle">Full card view first. Hover to isolate the art crop.</p>
+      <p class="muted art-results-subtitle">
+        {% if reference_card and not controls.query %}
+        Showing cards visually similar to <strong>{{ reference_card.name }}</strong>. Hover to isolate the art crop.
+        {% else %}
+        Full card view first. Hover to isolate the art crop.
+        {% endif %}
+      </p>
     </div>
     <span class="muted">{{ result_count }} shown</span>
   </div>
@@ -16,6 +22,7 @@
     {% for match in matches %}
     {% set display_image_url = art_display_image_urls.get(match.card.scryfall_id) %}
     {% set hover_image_url = art_hover_image_urls.get(match.card.scryfall_id, display_image_url) %}
+    {% set similar_art_url = similar_art_search_urls.get(match.card.scryfall_id) %}
     <article class="art-result-card {{ match.card.rarity|rarity_class }}">
       {% if display_image_url %}
       <a class="art-card-link" href="/cards/{{ match.card.scryfall_id }}" aria-label="{{ match.card.name }}">
@@ -31,6 +38,11 @@
       {% else %}
       <div class="art-card-placeholder">
         {% if match.card.has_image %}?{% else %}No img{% endif %}
+      </div>
+      {% endif %}
+      {% if similar_art_url %}
+      <div class="art-card-actions">
+        <a class="text-link art-similar-link" href="{{ similar_art_url }}">Find similar art</a>
       </div>
       {% endif %}
     </article>

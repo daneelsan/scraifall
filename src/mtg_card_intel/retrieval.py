@@ -16,6 +16,7 @@ from .embeddings import (
     image_query,
     image_query_by_embedding,
     ImageEmbeddingProvider,
+    resolve_cached_image_path,
     resolve_image_provider,
     semantic_query,
 )
@@ -851,6 +852,11 @@ def find_similar_card_art(
     if not local_path:
         raise ValueError(
             f"No cached {image_version} image is available for card_id={card_id!r}"
+        )
+    local_path = resolve_cached_image_path(local_path)
+    if not local_path or not Path(local_path).exists():
+        raise FileNotFoundError(
+            f"Cached {image_version} image is not available on disk for card_id={card_id!r}"
         )
 
     threshold = min_score if min_score is not None else settings.image_score_threshold

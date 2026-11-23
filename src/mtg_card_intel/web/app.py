@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
@@ -29,6 +30,7 @@ from ..retrieval import (
     find_card_by_name,
     find_cards,
     find_cards_by_image_query,
+    find_similar_card_art,
 )
 from ..storage import SQLiteStore
 from ..types import CardMatch, CardRecord, ImageCacheSummary
@@ -70,6 +72,7 @@ class ArtSearchControls:
     """Controls for the dedicated art concept search page."""
 
     query: str = ""
+    reference_card_id: str = ""
     set_codes_input: str = ""
     top_k: int = 9
     image_min_score: float | None = None
@@ -314,6 +317,7 @@ def _parse_art_controls(request: Request) -> ArtSearchControls:
 
     return ArtSearchControls(
         query=request.query_params.get("query", "").strip(),
+        reference_card_id=request.query_params.get("reference_card_id", "").strip(),
         set_codes_input=request.query_params.get("set_codes", "").strip(),
         top_k=top_k,
         image_min_score=image_min_score,
@@ -463,6 +467,18 @@ def _build_query_interpretation(controls: SearchControls) -> dict[str, Any] | No
 def _build_art_example_call(controls: ArtSearchControls) -> str:
     """Render a small Python-call preview for the art concept search page."""
 
+    if controls.reference_card_id and not controls.query:
+        call_parts = [
+            f'card_id="{controls.reference_card_id}"',
+            f"top_k={controls.top_k}",
+        ]
+        set_codes = _parse_set_codes(controls.set_codes_input)
+        if set_codes:
+            call_parts.append(f"set_codes={set_codes!r}")
+        if controls.image_min_score is not None:
+            call_parts.append(f"min_score={controls.image_min_score:.2f}")
+        return "find_similar_card_art(" + ", ".join(call_parts) + ")"
+
     query = controls.query or "cat in the art"
     call_parts = [f'query="{query}"', f"top_k={controls.top_k}"]
     set_codes = _parse_set_codes(controls.set_codes_input)
@@ -517,6 +533,47 @@ def _match_image_urls(
     }
 
 
+def _similar_art_search_url(
+    card: CardRecord,
+    *,
+    set_codes_input: str | None = None,
+) -> str:
+    """Build a deep link into scoped image-to-image search for one card."""
+
+    set_codes = _parse_set_codes(set_codes_input or "")
+    if not set_codes and card.set_code:
+        set_codes = [card.set_code.lower()]
+    params = {"reference_card_id": card.scryfall_id}
+    if set_codes:
+        params["set_codes"] = ",".join(code.upper() for code in set_codes)
+    return "/art-search?" + urlencode(params)
+
+
+def _similar_art_search_urls(
+    matches: list[CardMatch],
+    *,
+    set_codes_input: str | None = None,
+) -> dict[str, str]:
+    """Return deep links for cards that already have cached art-crop images."""
+
+    if not matches:
+        return {}
+    settings = get_settings()
+    store = SQLiteStore(settings.database_path)
+    local_paths = store.fetch_preferred_image_paths(
+        [match.card.scryfall_id for match in matches],
+        preferred_versions=("art_crop",),
+    )
+    urls: dict[str, str] = {}
+    for match in matches:
+        if local_paths.get(match.card.scryfall_id):
+            urls[match.card.scryfall_id] = _similar_art_search_url(
+                match.card,
+                set_codes_input=set_codes_input,
+            )
+    return urls
+
+
 def _card_image_url(card: CardRecord) -> str | None:
     """Return one cached image URL for a single card, if one exists."""
 
@@ -524,6 +581,20 @@ def _card_image_url(card: CardRecord) -> str | None:
     store = SQLiteStore(settings.database_path)
     local_paths = store.fetch_preferred_image_paths([card.scryfall_id])
     return _local_image_url(local_paths.get(card.scryfall_id))
+
+
+def _card_similar_art_url(card: CardRecord) -> str | None:
+    """Return a deep link for similar-art search when cached art is available."""
+
+    settings = get_settings()
+    store = SQLiteStore(settings.database_path)
+    local_paths = store.fetch_preferred_image_paths(
+        [card.scryfall_id],
+        preferred_versions=("art_crop",),
+    )
+    if not local_paths.get(card.scryfall_id):
+        return None
+    return _similar_art_search_url(card, set_codes_input=card.set_code or "")
 
 
 def _image_index_state(
@@ -618,7 +689,7 @@ def _art_search_results(
 ) -> tuple[list[CardMatch], str | None, dict[str, Any] | None]:
     """Run scoped art concept retrieval and return matches plus readiness state."""
 
-    if not controls.query:
+    if not controls.query and not controls.reference_card_id:
         return [], None, None
 
     set_codes = _parse_set_codes(controls.set_codes_input)
@@ -636,16 +707,31 @@ def _art_search_results(
     if state.get("status") != "fresh":
         return [], _art_search_status_message(controls, state), state
 
-    image_query_kwargs: dict[str, Any] = {
-        "query": controls.query,
-        "top_k": controls.top_k,
-        "set_codes": set_codes,
-    }
-    if controls.image_min_score is not None:
-        image_query_kwargs["min_score"] = controls.image_min_score
-    matches = find_cards_by_image_query(**image_query_kwargs)
+    if controls.query:
+        image_query_kwargs: dict[str, Any] = {
+            "query": controls.query,
+            "top_k": controls.top_k,
+            "set_codes": set_codes,
+        }
+        if controls.image_min_score is not None:
+            image_query_kwargs["min_score"] = controls.image_min_score
+        matches = find_cards_by_image_query(**image_query_kwargs)
+    else:
+        image_query_kwargs = {
+            "card_id": controls.reference_card_id,
+            "top_k": controls.top_k,
+            "set_codes": set_codes,
+        }
+        if controls.image_min_score is not None:
+            image_query_kwargs["min_score"] = controls.image_min_score
+        try:
+            matches = find_similar_card_art(**image_query_kwargs)
+        except (ValueError, FileNotFoundError) as exc:
+            return [], str(exc), state
     if matches:
         return matches, None, state
+    if controls.reference_card_id and not controls.query:
+        return [], "No visually similar card art found in the scoped local image corpus.", state
     return [], "No matching card art found in the scoped local image corpus.", state
 
 
@@ -765,6 +851,10 @@ def create_app() -> FastAPI:
                 "controls": controls,
                 "matches": matches,
                 "card_image_urls": card_image_urls,
+                "similar_art_search_urls": _similar_art_search_urls(
+                    matches,
+                    set_codes_input=controls.set_codes_input,
+                ),
                 "status_message": status_message,
                 "result_count": len(matches),
                 "example_call": _build_example_call(controls),
@@ -781,9 +871,11 @@ def create_app() -> FastAPI:
         status_message: str | None = None
         art_display_image_urls: dict[str, str] = {}
         art_hover_image_urls: dict[str, str] = {}
+        similar_art_search_urls: dict[str, str] = {}
         image_index_state: dict[str, Any] | None = None
         scoped_image_cache_summary = ImageCacheSummary()
-        has_query = bool(controls.query)
+        reference_card = None
+        has_query = bool(controls.query or controls.reference_card_id)
         set_codes = _parse_set_codes(controls.set_codes_input)
 
         if settings.database_path.exists():
@@ -791,6 +883,8 @@ def create_app() -> FastAPI:
                 set_codes=set_codes,
                 settings=settings,
             )
+            if controls.reference_card_id:
+                reference_card = _fetch_card_record(controls.reference_card_id)
 
         if settings.database_path.exists() and has_query:
             matches, status_message, image_index_state = _art_search_results(controls)
@@ -801,6 +895,10 @@ def create_app() -> FastAPI:
             art_hover_image_urls = _match_image_urls(
                 matches,
                 preferred_versions=("art_crop", "normal"),
+            )
+            similar_art_search_urls = _similar_art_search_urls(
+                matches,
+                set_codes_input=controls.set_codes_input,
             )
         elif has_query:
             status_message = "Local database not found yet. Run sync_bulk_data() first."
@@ -816,12 +914,14 @@ def create_app() -> FastAPI:
                 "matches": matches,
                 "art_display_image_urls": art_display_image_urls,
                 "art_hover_image_urls": art_hover_image_urls,
+                "similar_art_search_urls": similar_art_search_urls,
                 "status_message": status_message,
                 "result_count": len(matches),
                 "example_call": _build_art_example_call(controls),
                 "page_title": "Art concept search · ScrAIFall",
                 "image_cache_summary": scoped_image_cache_summary,
                 "image_index_state": image_index_state,
+                "reference_card": reference_card,
             },
         )
 
@@ -843,6 +943,7 @@ def create_app() -> FastAPI:
             {
                 "card": card,
                 "card_image_url": _card_image_url(card),
+                "similar_art_search_url": _card_similar_art_url(card),
                 "page_title": card.name,
             },
         )

@@ -1,4 +1,22 @@
 <form class="search-form art-search-form" action="/art-search" method="get">
+  {% if controls.reference_card_id %}
+  <input type="hidden" name="reference_card_id" value="{{ controls.reference_card_id }}" />
+  {% endif %}
+
+  {% if reference_card and not controls.query %}
+  <div class="reference-art-banner">
+    <span>
+      Using <strong>{{ reference_card.name }}</strong> as the reference art.
+    </span>
+    <span class="reference-art-banner-actions">
+      <a class="text-link" href="/cards/{{ reference_card.scryfall_id }}">View card</a>
+      <a class="text-link" href="/art-search{% if controls.set_codes_input %}?set_codes={{ controls.set_codes_input | urlencode }}{% endif %}">
+        Use a text prompt instead
+      </a>
+    </span>
+  </div>
+  {% endif %}
+
   <div class="art-query-top-row">
     <label class="field-group art-query-field" for="query">
       <span>Art concept search</span>

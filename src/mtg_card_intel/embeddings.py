@@ -323,6 +323,26 @@ def get_art_collection(settings: Settings | None = None):
     )
 
 
+def resolve_cached_image_path(local_path: str | Path | None) -> str | None:
+    """Return the usable on-disk path for a cached image row.
+
+    Older cache rows may still point at filenames that accidentally kept a URL
+    query suffix such as ``?1783948679``. The web layer already normalizes those
+    files on disk, so image-indexing and image-to-image retrieval need to accept
+    either the legacy stored path or the cleaned filename.
+    """
+
+    if not local_path:
+        return None
+    original_path = Path(local_path)
+    cleaned_path = Path(str(local_path).split("?", 1)[0])
+    if original_path.exists():
+        return str(original_path)
+    if cleaned_path.exists():
+        return str(cleaned_path)
+    return str(cleaned_path if "?" in original_path.name else original_path)
+
+
 def _log(verbose: bool, message: str) -> None:
     if verbose:
         print(f"[mtg-card-intel] {message}")
@@ -519,7 +539,11 @@ def build_image_index(
 
     try:
         for index, record in enumerate(eligible, start=1):
-            local_path = str(record["local_path"])
+            local_path = resolve_cached_image_path(record["local_path"])
+            if not local_path:
+                failed_count += 1
+                _log(verbose, "Failed to embed image row with empty local_path")
+                continue
             try:
                 embeddings = image_provider.embed_images([local_path])
             except Exception as exc:

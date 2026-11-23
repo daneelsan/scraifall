@@ -328,7 +328,51 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Current scoped corpus", text)
         self.assertIn("uv run scraifall setup image-search --sets LEA", text)
         self.assertIn("art-results-grid", text)
+        self.assertIn(
+            "/art-search?reference_card_id=bolt&amp;set_codes=LEA",
+            text,
+        )
         self.assertNotIn("Lightning Bolt</a>", text)
+
+    def test_art_search_reference_card_invokes_similar_art_query(self):
+        self._mark_image_index_fresh(set_codes=["lea"])
+
+        with patch(
+            "mtg_card_intel.web.app.find_similar_card_art",
+            return_value=[
+                CardMatch(
+                    card=self.store.fetch_card_by_id("bolt"),
+                    score=0.64,
+                    mode="image_similarity",
+                    explanation="Image similarity match from reference image",
+                )
+            ],
+        ) as similar_art_mock:
+            response = self.client.get(
+                "/art-search",
+                params={
+                    "reference_card_id": "bolt",
+                    "set_codes": "LEA",
+                    "top_k": 9,
+                    "image_min_score": "0.20",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Using <strong>Lightning Bolt</strong> as the reference art.", text)
+        self.assertIn("Showing cards visually similar to <strong>Lightning Bolt</strong>", text)
+        self.assertIn('name="reference_card_id" value="bolt"', text)
+        self.assertIn(
+            "find_similar_card_art(card_id=&#34;bolt&#34;, top_k=9, set_codes=[&#39;lea&#39;], min_score=0.20)",
+            text,
+        )
+        similar_art_mock.assert_called_once_with(
+            card_id="bolt",
+            top_k=9,
+            set_codes=["lea"],
+            min_score=0.2,
+        )
 
     def test_search_page_renders_matching_cards(self):
         response = self.client.get(
@@ -356,6 +400,10 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("1993", text)
         self.assertNotIn("1993-08-05", text)
         self.assertIn("card-hover-preview", text)
+        self.assertIn(
+            "/art-search?reference_card_id=bolt&amp;set_codes=LEA",
+            text,
+        )
 
     def test_search_page_supports_set_filter(self):
         response = self.client.get(
@@ -699,6 +747,11 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Oracle text:", text)
         self.assertIn("Scryfall ID", text)
         self.assertIn("Back to search", text)
+        self.assertIn(
+            "/art-search?reference_card_id=bolt&amp;set_codes=LEA",
+            text,
+        )
+        self.assertIn("Find similar art", text)
         self.assertIn("mana-symbol mana-r", text)
         self.assertIn("<dd>1993</dd>", text)
 
