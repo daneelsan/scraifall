@@ -654,6 +654,41 @@ Typical workflow for image concept search:
 2. Index cached `art_crop` images with `build_image_index(...)` or `ensure_image_index(...)`
 3. Query with `find_cards_by_image_query(...)`
 
+### `find_similar_card_art`
+
+Use one already-cached card art image as the reference and retrieve visually similar cards from the local image corpus.
+
+```python
+from mtg_card_intel import find_similar_card_art
+
+matches = find_similar_card_art(
+    card_id="08fc5e50-c6f7-41ec-815a-5667eefded78",
+    set_codes=["lea"],
+    top_k=9,
+)
+print(matches[:3])
+```
+
+This is the easiest way to validate image-to-image retrieval because the query image already lives inside the indexed local corpus.
+
+### `find_cards_by_similar_image`
+
+Use an arbitrary local reference image file and retrieve visually similar cards from the cached local corpus.
+
+```python
+from mtg_card_intel import find_cards_by_similar_image
+
+matches = find_cards_by_similar_image(
+    query_image_path="tmp/reference_art.jpg",
+    set_codes=["lea", "dom"],
+    top_k=9,
+    min_score=0.20,
+)
+print(matches[:3])
+```
+
+The query image is embedded locally with the same image model used for the indexed corpus. It is not stored in SQLite.
+
 ### `get_settings` and `configure_settings`
 
 Inspect or override where the project stores local data.

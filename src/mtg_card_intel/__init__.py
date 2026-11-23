@@ -19,6 +19,8 @@ from .retrieval import (
     find_cards,
     find_cards_by_art_tag,
     find_cards_by_image_query,
+    find_cards_by_similar_image,
+    find_similar_card_art,
 )
 from .types import (
     CardMatch,
@@ -59,6 +61,8 @@ __all__ = [
     "find_cards",
     "find_cards_by_art_tag",
     "find_cards_by_image_query",
+    "find_cards_by_similar_image",
+    "find_similar_card_art",
     "get_image_cache_summary",
     "get_mtg_lingo_entries",
     "get_settings",

@@ -122,6 +122,11 @@ class ImageEmbeddingProvider(ABC):
 
         raise NotImplementedError
 
+    def embed_image(self, path: str) -> list[float]:
+        """Return an embedding vector for one local image path."""
+
+        return self.embed_images([path])[0]
+
 
 class LocalImageEmbeddingProvider(ImageEmbeddingProvider):
     """Local CLIP-style provider used for text-to-image concept retrieval."""
@@ -592,6 +597,25 @@ def image_query(
     collection = get_art_collection(settings=settings)
     image_provider = resolve_image_provider(provider=provider, settings=settings)
     query_embedding = image_provider.embed_query(query)
+    return collection.query(
+        query_embeddings=[query_embedding],
+        n_results=top_k,
+        where=where,
+        include=["metadatas", "distances"],
+    )
+
+
+def image_query_by_embedding(
+    query_embedding: list[float],
+    *,
+    top_k: int,
+    where: dict[str, Any] | None = None,
+    settings: Settings | None = None,
+):
+    """Run an image-nearest-neighbor query from a precomputed image embedding."""
+
+    settings = settings or get_settings()
+    collection = get_art_collection(settings=settings)
     return collection.query(
         query_embeddings=[query_embedding],
         n_results=top_k,

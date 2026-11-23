@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from difflib import get_close_matches
 import json
+from pathlib import Path
 from typing import Any
 
 from .config import Settings, get_settings
@@ -13,7 +14,9 @@ from .embeddings import (
     build_text_index as build_text_index_impl,
     build_image_index as build_image_index_impl,
     image_query,
+    image_query_by_embedding,
     ImageEmbeddingProvider,
+    resolve_image_provider,
     semantic_query,
 )
 from .index_state import read_text_index_state
@@ -723,11 +726,38 @@ def find_cards_by_image_query(
         settings=settings,
     )
 
+    filters = {"set_codes": list(set_codes or [])} if set_codes else None
+    return _image_matches_from_raw(
+        raw,
+        store=store,
+        top_k=top_k,
+        image_version=image_version,
+        threshold=threshold,
+        filters=filters,
+        mode="image_semantic",
+        explanation_prefix="Image concept match",
+    )
+
+
+def _image_matches_from_raw(
+    raw: dict[str, Any],
+    *,
+    store: SQLiteStore,
+    top_k: int,
+    image_version: str,
+    threshold: float,
+    filters: dict[str, Any] | None = None,
+    mode: str,
+    explanation_prefix: str,
+    exclude_oracle_ids: set[str] | None = None,
+) -> list[CardMatch]:
+    """Convert raw image-index query payloads into deduped card matches."""
+
     ids = raw.get("ids", [[]])[0]
     distances = raw.get("distances", [[]])[0]
     metadatas = raw.get("metadatas", [[]])[0]
-    filters = {"set_codes": list(set_codes or [])} if set_codes else None
     results: list[CardMatch] = []
+    excluded = exclude_oracle_ids or set()
     for image_id, distance, metadata in zip(ids, distances, metadatas):
         del image_id
         card_id = (metadata or {}).get("card_id")
@@ -736,19 +766,112 @@ def find_cards_by_image_query(
         card = store.fetch_card_by_id(card_id)
         if card is None:
             continue
+        if card.oracle_id and card.oracle_id in excluded:
+            continue
         score = max(0.0, 1.0 - float(distance))
         if score < threshold:
             continue
         explanation = (
-            f"Image concept match with cosine-derived score {score:.3f} "
+            f"{explanation_prefix} with cosine-derived score {score:.3f} "
             f"from {image_version}"
         )
         results.append(
             CardMatch(
                 card=card,
                 score=score,
-                mode="image_semantic",
+                mode=mode,
                 explanation=explanation,
             )
         )
     return _dedupe_matches(store, results, top_k=top_k, filters=filters)
+
+
+def find_cards_by_similar_image(
+    query_image_path: str | Path,
+    top_k: int = 20,
+    set_codes: list[str] | None = None,
+    min_score: float | None = None,
+    settings: Settings | None = None,
+    provider: str | ImageEmbeddingProvider | None = None,
+    image_version: str = "art_crop",
+) -> list[CardMatch]:
+    """Return cards whose cached art best matches a local reference image."""
+
+    settings = settings or get_settings()
+    image_path = Path(query_image_path)
+    if not image_path.exists():
+        raise FileNotFoundError(f"Query image not found: {image_path}")
+
+    threshold = min_score if min_score is not None else settings.image_score_threshold
+    filters = {"set_codes": list(set_codes or [])} if set_codes else None
+    store = SQLiteStore(settings.database_path)
+    image_provider = resolve_image_provider(provider=provider, settings=settings)
+    query_embedding = image_provider.embed_images([str(image_path)])[0]
+    raw = image_query_by_embedding(
+        query_embedding,
+        top_k=max(top_k * 10, top_k),
+        where=_image_where(set_codes, image_version),
+        settings=settings,
+    )
+    return _image_matches_from_raw(
+        raw,
+        store=store,
+        top_k=top_k,
+        image_version=image_version,
+        threshold=threshold,
+        filters=filters,
+        mode="image_similarity",
+        explanation_prefix="Image similarity match",
+    )
+
+
+def find_similar_card_art(
+    card_id: str,
+    top_k: int = 20,
+    set_codes: list[str] | None = None,
+    min_score: float | None = None,
+    settings: Settings | None = None,
+    provider: str | ImageEmbeddingProvider | None = None,
+    image_version: str = "art_crop",
+    exclude_self: bool = True,
+) -> list[CardMatch]:
+    """Return cards whose cached art is similar to one cached card image."""
+
+    settings = settings or get_settings()
+    store = SQLiteStore(settings.database_path)
+    card = store.fetch_card_by_id(card_id)
+    if card is None:
+        raise ValueError(f"Unknown card_id={card_id!r}")
+
+    preferred_paths = store.fetch_preferred_image_paths(
+        [card_id],
+        preferred_versions=(image_version,),
+    )
+    local_path = preferred_paths.get(card_id)
+    if not local_path:
+        raise ValueError(
+            f"No cached {image_version} image is available for card_id={card_id!r}"
+        )
+
+    threshold = min_score if min_score is not None else settings.image_score_threshold
+    filters = {"set_codes": list(set_codes or [])} if set_codes else None
+    image_provider = resolve_image_provider(provider=provider, settings=settings)
+    query_embedding = image_provider.embed_images([local_path])[0]
+    raw = image_query_by_embedding(
+        query_embedding,
+        top_k=max(top_k * 10, top_k),
+        where=_image_where(set_codes, image_version),
+        settings=settings,
+    )
+    exclude_oracle_ids = {card.oracle_id} if exclude_self and card.oracle_id else set()
+    return _image_matches_from_raw(
+        raw,
+        store=store,
+        top_k=top_k,
+        image_version=image_version,
+        threshold=threshold,
+        filters=filters,
+        mode="image_similarity",
+        explanation_prefix="Image similarity match from reference image",
+        exclude_oracle_ids=exclude_oracle_ids,
+    )

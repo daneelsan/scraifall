@@ -525,9 +525,12 @@ This keeps the image dataset manageable while preserving a clean path toward ima
 
 - SQLite stores image metadata, cache status, and run records
 - `data/images/` stores the actual cached binary files
-- ChromaDB stores image embeddings for text-to-art retrieval
+- ChromaDB stores image embeddings for both text-to-art and image-to-image retrieval
 
 Raw image binaries are intentionally kept out of SQLite.
+
+For image-to-image retrieval, the query image is embedded locally at request time with the same
+image model used for the indexed corpus. That temporary query embedding is not stored in SQLite.
 
 ### Why only `normal` and `art_crop`
 
@@ -567,7 +570,20 @@ Notebook 05 now focuses on the local image corpus plus image embeddings for text
 
 1. art-tag based retrieval
 2. text-to-art image embedding retrieval over cached `art_crop`
-3. future image-to-image or multimodal retrieval
+3. image-to-image retrieval over the same cached `art_crop` corpus
+4. future multimodal retrieval
+
+### Current image retrieval entrypoints
+
+- `find_cards_by_image_query(...)`
+  - text-to-art concept retrieval over the local cached image corpus
+- `find_similar_card_art(...)`
+  - uses one already-cached card art image as the reference
+- `find_cards_by_similar_image(...)`
+  - uses an arbitrary local image file as the reference query
+
+All three entrypoints reuse the same scoped `art_images` Chroma collection and dedupe results by
+`oracle_id` before returning card matches.
 
 ---
 
@@ -637,6 +653,11 @@ flowchart TD
     E --> J
     H --> J
 ```
+
+The current web app exposes only text-to-art retrieval through `/art-search`.
+Image-to-image retrieval is implemented in the Python API and notebooks first, which keeps the web
+layer read-only and avoids adding upload or local-file selection UX before the retrieval behavior is
+better evaluated.
 
 ### Important files
 
@@ -718,6 +739,8 @@ The test suite lives in `tests/`.
   - semantic search
   - hybrid search
   - deduplication
+  - text-to-art image retrieval
+  - image-to-image retrieval
 - `tests/test_web.py`
   - landing page
   - search page
@@ -788,9 +811,9 @@ These are important for understanding the current state honestly.
 ### Still partial or future-facing
 
 - full art-tag ingestion pipeline
-- image-to-image retrieval
 - richer Scryfall-like query parser
 - rulings/combo assistant/chatbot workflow
+- web upload or "find similar art" interaction for image-to-image retrieval
 - richer image-corpus controls in the UI
 
 The current web UI already exposes `Name`, `Oracle`, and `Concept` search modes for text search,

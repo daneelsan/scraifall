@@ -20,6 +20,8 @@ from mtg_card_intel.retrieval import (
     find_cards,
     find_cards_by_art_tag,
     find_cards_by_image_query,
+    find_cards_by_similar_image,
+    find_similar_card_art,
 )
 from mtg_card_intel.storage import SQLiteStore, connect
 
@@ -489,6 +491,84 @@ class RetrievalTests(unittest.TestCase):
             {"$and": [{"image_version": "art_crop"}, {"set_code": "m13"}]},
         )
         self.assertEqual([match.card.scryfall_id for match in matches], ["murder-old"])
+
+    def test_find_cards_by_similar_image_returns_deduped_cards(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        query_image = self.settings.images_dir / "cat_reference_art_crop.jpg"
+        query_image.write_bytes(b"fake-image-bytes")
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            matches = find_cards_by_similar_image(
+                query_image,
+                top_k=5,
+                min_score=0.2,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+
+        self.assertEqual(matches[0].card.scryfall_id, "healer")
+        self.assertEqual(matches[0].mode, "image_similarity")
+        self.assertIn("Image similarity match", matches[0].explanation)
+
+    def test_find_similar_card_art_excludes_same_oracle_by_default(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            matches = find_similar_card_art(
+                "healer",
+                top_k=5,
+                min_score=0.0,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+
+        self.assertEqual([match.card.scryfall_id for match in matches], ["murder-old"])
+        self.assertIn("reference image", matches[0].explanation)
+
+    def test_find_similar_card_art_respects_set_scope(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            matches = find_similar_card_art(
+                "murder-old",
+                top_k=5,
+                set_codes=["m13"],
+                min_score=0.2,
+                settings=self.settings,
+                provider=fake_provider,
+                exclude_self=False,
+            )
+
+        self.assertEqual([match.card.scryfall_id for match in matches], ["murder-old"])
+
+    def test_find_cards_by_similar_image_raises_for_missing_file(self):
+        with self.assertRaises(FileNotFoundError):
+            find_cards_by_similar_image(
+                self.settings.images_dir / "missing_query_art.jpg",
+                settings=self.settings,
+                provider=FakeImageProvider(),
+            )
 
     def test_ensure_image_index_skips_when_index_is_fresh(self):
         fake_client = FakeImageClient()
