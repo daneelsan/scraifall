@@ -27,9 +27,10 @@
         {% if similar_art_search_url %}
         <a class="text-link" href="{{ similar_art_search_url }}">Find similar art</a>
         {% endif %}
-        <a class="text-link" href="/">Playground</a>
+        <a class="text-link" href="/">Home</a>
       </div>
     </div>
+    <p class="help-text">Local card detail view for one representative printing.</p>
   </article>
 
   <section class="content-grid detail-grid">
@@ -46,14 +47,14 @@
           {% if not card_image_url %}
           <p class="image-corpus-note">
             {% if card.has_image %}
-            This card is not cached in the local image corpus yet.
+            No cached local image is available for this card in the current image corpus.
             {% else %}
             No image metadata is available for this card.
             {% endif %}
           </p>
           {% endif %}
           {% if card.mana_cost %}<p><strong>Mana cost:</strong> {{ card.mana_cost|mana_cost }}</p>{% endif %}
-          {% if card.oracle_text %}<p class="oracle-snippet"><strong>Oracle text:</strong> {{ card.oracle_text|card_text }}</p>{% endif %}
+          {% if card.oracle_text %}<p class="oracle-snippet"><strong>Rules text:</strong> {{ card.oracle_text|card_text }}</p>{% endif %}
           {% if card.flavor_text %}<p class="flavor-text"><strong>Flavor text:</strong> {{ card.flavor_text }}</p>{% endif %}
         </div>
       </div>
@@ -64,7 +65,7 @@
       <dl class="meta-list compact-list">
         <div><dt>Scryfall ID</dt><dd><code>{{ card.scryfall_id }}</code></dd></div>
         {% if card.oracle_id %}<div><dt>Oracle ID</dt><dd><code>{{ card.oracle_id }}</code></dd></div>{% endif %}
-          {% if card.released_at %}<div><dt>Released</dt><dd>{{ card.released_at|release_year }}</dd></div>{% endif %}
+          {% if card.released_at %}<div><dt>Year</dt><dd>{{ card.released_at|release_year }}</dd></div>{% endif %}
         {% if card.rarity %}<div><dt>Rarity</dt><dd>{{ card.rarity|title }}</dd></div>{% endif %}
         {% if card.layout %}<div><dt>Layout</dt><dd>{{ card.layout }}</dd></div>{% endif %}
         <div><dt>Has image metadata</dt><dd>{{ "Yes" if card.has_image else "No" }}</dd></div>

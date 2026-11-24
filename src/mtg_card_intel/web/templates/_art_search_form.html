@@ -30,7 +30,7 @@
           name="query"
           type="search"
           aria-label="Art search query"
-          placeholder="Describe the art, or drop an image here"
+          placeholder="Describe the art you want to find, or drop an image here"
           value="{{ controls.query }}"
           data-art-query-input
         />
@@ -84,7 +84,7 @@
           {% if controls.search_mode == "upload" %}
           Using your uploaded image for similarity search.
           {% elif controls.search_mode == "reference_card" and reference_card %}
-          Using cached art from {{ reference_card.name }} until you type a prompt or choose an image.
+          Using cached art from {{ reference_card.name }} until you type a prompt or choose another image.
           {% else %}
           Drag and drop an image here to search by similar art.
           {% endif %}
@@ -120,7 +120,7 @@
         </button>
       </div>
       <div id="art-setup-helper" class="image-cache-helper" hidden>
-        <p class="help-text">Build the offline art-search setup command for the sets in this field.</p>
+        <p class="help-text">Build the offline setup command for the selected set scope.</p>
         <div class="image-cache-command-row">
           <code data-art-setup-command-output>{{ art_search_setup_command(controls.set_codes_input) }}</code>
           <button class="secondary-button" type="button" data-copy-art-setup-command>Copy</button>
@@ -133,9 +133,9 @@
     {% if controls.search_mode == "upload" %}
     The current query uses your temporary uploaded image against the scoped cached <code>art_crop</code> index.
     {% elif controls.search_mode == "reference_card" and reference_card %}
-    The current query uses cached art from <strong>{{ reference_card.name }}</strong>. Typing a prompt switches back to text search.
+    The current query uses cached art from <strong>{{ reference_card.name }}</strong>. Typing a prompt switches back to prompt-based art search.
     {% else %}
-    Type a prompt normally, or drag and drop an image to search by similar art.
+    Type a prompt to search local art by visual idea, or drag and drop an image to search by similarity.
     {% endif %}
   </p>
 

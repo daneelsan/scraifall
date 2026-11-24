@@ -8,6 +8,20 @@
   <p class="status-message">{{ status_message }}</p>
   {% endif %}
 
+  <details class="inline-details">
+    <summary>Why these results?</summary>
+    <div class="details-body">
+      <p class="help-text">
+        Search mode changes both what is searched and how results are ranked. Match scores are
+        relative ranking signals, not probabilities.
+      </p>
+      <p class="help-text">
+        Results are grouped by card concept where possible, and the earliest printing is shown
+        within the current scope.
+      </p>
+    </div>
+  </details>
+
   {% if matches %}
     {% for match in matches %}
     <div class="result-row {{ match.card.rarity|rarity_class }}">
@@ -61,7 +75,7 @@
         {% if not image_url %}
         <p class="image-corpus-note">
           {% if match.card.has_image %}
-          Image not cached in the local image corpus yet.
+          This card has image metadata, but its local cached image is not available in the current corpus.
           {% else %}
           No image metadata is available for this card.
           {% endif %}
@@ -83,8 +97,8 @@
     {% endfor %}
   {% else %}
   <div class="empty-state">
-    <p>Try searching for a known card name like <strong>Lightning Bolt</strong>.</p>
-    <p class="muted">If your database is missing, run <code>sync_bulk_data()</code> first.</p>
+    <p>No cards matched this query.</p>
+    <p class="muted">Try a broader query, another search mode, or fewer filters.</p>
   </div>
   {% endif %}
 </article>

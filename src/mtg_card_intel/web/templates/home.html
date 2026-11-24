@@ -8,11 +8,11 @@
     <div class="panel-header">
       <div>
         <h1>Scr<span class="brand-accent">AI</span>Fall</h1>
-        <p class="hero-kicker">Local MTG search by text, meaning, and art.</p>
+        <p class="hero-kicker">A local MTG retrieval demo for card text, card concepts, and card art.</p>
         <p class="section-intro hero-intro">
-          A local MTG card intelligence workspace built on Scryfall bulk data, SQLite, Chroma,
-          and an offline image corpus. Use it to explore cards by exact wording, broader gameplay
-          meaning, or visual art concepts without depending on live search APIs during retrieval.
+          This project explores multiple ways to search Magic: The Gathering cards using local
+          data and local indexes. It supports direct card lookup, exact rules-text search,
+          semantic concept search, and art-based retrieval over a scoped local image corpus.
         </p>
       </div>
     </div>
@@ -25,8 +25,8 @@
             <h2>Text search</h2>
           </div>
           <p>
-            Look up cards by name, literal Oracle wording, or concept-level semantic meaning over
-            the full synced local card corpus.
+            Search cards by title, exact rules text, or broader gameplay concepts over the local
+            synced card corpus.
           </p>
           <p class="entry-examples">
             <strong>Examples:</strong> <code>Lightning Bolt</code> ·
@@ -34,7 +34,7 @@
           </p>
         </div>
         <div class="entry-card-actions">
-          <p class="muted">Best for card lookup, mechanic discovery, and semantic retrieval.</p>
+          <p class="muted">Find a card by title, exact wording, or similar gameplay meaning.</p>
           <a class="primary-link-button" href="/search">Open text search →</a>
         </div>
       </article>
@@ -46,9 +46,8 @@
             <h2>Art search</h2>
           </div>
           <p>
-            Search locally cached card art with natural-language prompts over a scoped offline image
-            corpus. Set scope stays explicit so the page only searches art that has already been
-            cached and indexed locally.
+            Search locally cached card art by visual prompt or image similarity within a selected
+            offline set scope.
           </p>
           <p class="entry-examples">
             <strong>Examples:</strong> <code>cat in the art</code> ·
@@ -56,7 +55,7 @@
           </p>
         </div>
         <div class="entry-card-actions">
-          <p class="muted">Best for visual exploration and future multimodal workflows.</p>
+          <p class="muted">Find local card art by visual idea or by similarity to another image.</p>
           <a class="primary-link-button" href="/art-search">Open art search →</a>
         </div>
       </article>
@@ -72,9 +71,9 @@
       <div class="two-column-copy">
         <div>
           <p>
-            ScrAIFall turns daily Scryfall bulk exports into a local card-search system that stays
-            useful in notebooks, scripts, and the browser. The text side covers exact lookup,
-            lexical filtering, and semantic retrieval over the synced card corpus.
+            ScrAIFall turns Scryfall bulk exports into a local card-search system that stays useful
+            in notebooks, scripts, and the browser. The text side covers direct card lookup,
+            literal rules-text matching, and semantic retrieval over the synced card corpus.
           </p>
           <p>
             The art side keeps a separate scoped image corpus on disk so visual exploration stays
@@ -84,10 +83,10 @@
         </div>
         <div>
           <ul class="feature-list">
-            <li>SQLite stores the canonical synced card corpus and local run history.</li>
+            <li>SQLite stores the synced card corpus and local run history.</li>
             <li>Chroma stores semantic text and art-embedding indexes.</li>
-            <li>The web UI is read-only; syncing, caching, and indexing happen via CLI/notebooks.</li>
-            <li>The project is designed to grow into combo, rulings, and assistant-style tools.</li>
+            <li>The web UI is read-only; syncing, caching, and indexing happen via CLI or notebooks.</li>
+            <li>The demo is designed to show not only results, but also how retrieval decisions are made.</li>
           </ul>
         </div>
       </div>
@@ -95,7 +94,7 @@
 
     <article class="panel full-row overview-panel">
       <div class="panel-header">
-        <h2>Local project state</h2>
+        <h2>Project status</h2>
         <span class="muted">Data, text, and art readiness</span>
       </div>
       <div class="overview-grid">

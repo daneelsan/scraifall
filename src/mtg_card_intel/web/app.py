@@ -434,7 +434,7 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
     active_searches = [has_name_query, has_oracle_query, has_semantic_query]
     if sum(active_searches) > 1:
         return [], (
-            "Use either card name, Oracle text, or Concept search in one search, "
+            "Use either card name, Rules text, or Concept search in one search, "
             "not more than one at once."
         )
 

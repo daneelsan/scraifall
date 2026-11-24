@@ -3,9 +3,9 @@
     <div class="search-combo-bar">
       <label class="sr-only" for="query_mode">Search mode</label>
       <select id="query_mode" name="query_mode" class="query-mode-select" aria-label="Search mode">
-        <option value="name" {% if controls.query_mode == "name" %}selected{% endif %}>Name</option>
-        <option value="oracle" {% if controls.query_mode == "oracle" %}selected{% endif %}>Oracle</option>
-        <option value="semantic" {% if controls.query_mode == "semantic" %}selected{% endif %}>Concept</option>
+        <option value="name" {% if controls.query_mode == "name" %}selected{% endif %}>Card name</option>
+        <option value="oracle" {% if controls.query_mode == "oracle" %}selected{% endif %}>Rules text</option>
+        <option value="semantic" {% if controls.query_mode == "semantic" %}selected{% endif %}>Concept search</option>
       </select>
       <label class="sr-only" for="query">Search query</label>
       <input
@@ -14,11 +14,11 @@
         type="search"
         aria-label="Search query"
         {% if controls.query_mode == "oracle" %}
-        placeholder="Exact words on the card — e.g. destroy target creature"
+        placeholder="Exact words from the rules text — e.g. destroy target creature"
         {% elif controls.query_mode == "semantic" %}
         placeholder="Same idea, different wording — e.g. kill any monster"
         {% else %}
-        placeholder="Search by card name — e.g. Lightning Bolt"
+        placeholder="Find a card by title — e.g. Lightning Bolt"
         {% endif %}
         value="{{ controls.query }}"
       />
@@ -28,11 +28,11 @@
 
   <p class="search-mode-hint help-text" data-search-mode-hint>
     {% if controls.query_mode == "oracle" %}
-    Oracle: exact words from the rules text.
+    Rules text: exact words from the card's Oracle text.
     {% elif controls.query_mode == "semantic" %}
-    Concept: similar meaning, even with different wording.
+    Concept search: similar meaning, even with different wording.
     {% else %}
-    Name: direct lookup by card title.
+    Card name: direct lookup by title.
     {% endif %}
   </p>
 
@@ -77,6 +77,7 @@
       </label>
 
     </div>
+    <p class="help-text">Optional set filter. Limits results to selected sets.</p>
   </fieldset>
 
   <details class="control-group advanced-controls">

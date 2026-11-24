@@ -222,7 +222,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn('name="image_min_score"', text)
         self.assertIn('name="show_match_details"', text)
         self.assertIn("Search art", text)
-        self.assertIn("Describe the art, or drop an image here", text)
+        self.assertIn("Describe the art you want to find, or drop an image here", text)
         self.assertIn("Choose image", text)
         self.assertIn("Clear image", text)
         self.assertIn("cat in the art", text)
@@ -246,7 +246,7 @@ class WebAppTests(unittest.TestCase):
         text = response.text
         self.assertIn("Art concept search is not ready for LEA", text)
         self.assertIn("uv run scraifall setup image-search --sets LEA", text)
-        self.assertNotIn("No matching art found for this query and set scope.", text)
+        self.assertNotIn("No local art matches were found in the selected sets.", text)
 
     def test_art_search_allows_subset_when_broader_scope_was_indexed(self):
         self._mark_image_index_fresh(set_codes=["lea", "dom"], indexed_count=2)
@@ -451,9 +451,9 @@ class WebAppTests(unittest.TestCase):
         text = response.text
         self.assertIn("Image corpus status", text)
         self.assertIn("System status", text)
-        self.assertIn("Exact words on the card", text)
+        self.assertIn("Exact words from the rules text", text)
         self.assertIn("Same idea, different wording", text)
-        self.assertIn("Name: direct lookup by card title.", text)
+        self.assertIn("Card name: direct lookup by title.", text)
         self.assertIn("Filters", text)
         self.assertIn("Advanced", text)
         self.assertIn("data-search-loading", text)
@@ -508,7 +508,7 @@ class WebAppTests(unittest.TestCase):
             "find_cards(oracle=&#34;deals 3 damage to any target&#34;, top_k=3)",
             text,
         )
-        self.assertIn("Oracle: exact words from the rules text.", text)
+        self.assertIn("Rules text: exact words from the card's Oracle text.", text)
 
     def test_search_page_supports_semantic_query(self):
         mark_text_index_fresh(
@@ -543,7 +543,7 @@ class WebAppTests(unittest.TestCase):
             "find_cards(semantic=&#34;kill any monster&#34;, top_k=3)",
             text,
         )
-        self.assertIn("Concept: similar meaning, even with different wording.", text)
+        self.assertIn("Concept search: similar meaning, even with different wording.", text)
         find_cards_mock.assert_called_once_with(
             semantic="kill any monster",
             top_k=3,
@@ -755,7 +755,7 @@ class WebAppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(
-            "Use either card name, Oracle text, or Concept search",
+            "Use either card name, Rules text, or Concept search",
             response.text,
         )
 
@@ -767,7 +767,7 @@ class WebAppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(
-            "Use either card name, Oracle text, or Concept search",
+            "Use either card name, Rules text, or Concept search",
             response.text,
         )
 
@@ -802,7 +802,10 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         text = response.text
         self.assertIn("Unsummon", text)
-        self.assertIn("Image not cached in the local image corpus yet", text)
+        self.assertIn(
+            "This card has image metadata, but its local cached image is not available in the current corpus.",
+            text,
+        )
 
     def test_card_detail_page_renders_card_metadata(self):
         response = self.client.get("/cards/bolt")
@@ -811,7 +814,7 @@ class WebAppTests(unittest.TestCase):
         text = response.text
         self.assertIn("Lightning Bolt", text)
         self.assertIn("/cached-images/bolt/bolt_root_normal.jpg", text)
-        self.assertIn("Oracle text:", text)
+        self.assertIn("Rules text:", text)
         self.assertIn("Scryfall ID", text)
         self.assertIn("Back to search", text)
         self.assertIn(

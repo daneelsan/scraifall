@@ -13,16 +13,17 @@
     </div>
 
     <p class="section-intro">
-      Search local cached card art with plain-language prompts. This page searches only the
-      scoped offline image corpus already cached on disk, so <strong>Sets</strong> are required.
+      Search local cached card art by visual idea or by similarity to another image. This page
+      searches only the scoped offline image corpus already cached on disk, so <strong>Sets</strong>
+      are required.
     </p>
 
     {% include "_art_search_form.html" %}
 
     <p id="art-search-help" class="help-text">
       Try prompts like <code>cat in the art</code>, <code>angel with wings</code>, or
-      <code>storm over the sea</code>. Retrieval quality depends heavily on the selected sets and
-      on whether their <code>art_crop</code> images have been cached and indexed locally.
+      <code>storm over the sea</code>. Set scope strongly affects both image coverage and retrieval
+      quality because only cached local art from those sets can appear.
     </p>
   </section>
 
