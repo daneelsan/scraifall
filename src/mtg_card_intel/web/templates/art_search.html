@@ -26,6 +26,42 @@
     </p>
   </section>
 
+  <article class="panel full-row reference-context-panel">
+    <div class="panel-header">
+      <h2>Reference context</h2>
+      <span class="muted">How this art search is running</span>
+    </div>
+    <div class="reference-context-grid">
+      {% if reference_context.preview_url %}
+      <div class="reference-preview">
+        <img src="{{ reference_context.preview_url }}" alt="{{ reference_context.preview_alt }}" class="reference-preview-image" />
+      </div>
+      {% endif %}
+      <dl class="meta-list compact-list reference-context-list">
+        <div>
+          <dt>Search mode</dt>
+          <dd>{{ reference_context.mode_label }}</dd>
+        </div>
+        <div>
+          <dt>Reference</dt>
+          <dd>{{ reference_context.summary }}</dd>
+        </div>
+        <div>
+          <dt>Sets</dt>
+          <dd>{{ reference_context.set_scope }}</dd>
+        </div>
+        <div>
+          <dt>Top results</dt>
+          <dd>{{ reference_context.top_k }}</dd>
+        </div>
+        <div>
+          <dt>Image min score</dt>
+          <dd>{{ reference_context.image_min_score }}</dd>
+        </div>
+      </dl>
+    </div>
+  </article>
+
   {% include "_art_search_results.html" %}
 
   <details class="panel full-row collapsible-panel">

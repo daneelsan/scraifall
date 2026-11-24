@@ -3,8 +3,10 @@
     <div>
       <h2>Art Gallery</h2>
       <p class="muted art-results-subtitle">
-        {% if reference_card and not controls.query %}
+        {% if reference_card and controls.search_mode == "reference_card" %}
         Showing cards visually similar to <strong>{{ reference_card.name }}</strong>. Hover to isolate the art crop.
+        {% elif controls.search_mode == "upload" %}
+        Showing cards visually similar to your uploaded reference image. Hover to isolate the art crop.
         {% else %}
         Full card view first. Hover to isolate the art crop.
         {% endif %}
@@ -27,6 +29,9 @@
       {% if display_image_url %}
       <a class="art-card-link" href="/cards/{{ match.card.scryfall_id }}" aria-label="{{ match.card.name }}">
         <div class="art-card-thumb-stack">
+          <div class="art-result-badges">
+            <span class="art-score-badge">{{ '%.2f'|format(match.score) }}</span>
+          </div>
           <img class="art-card-image" src="{{ display_image_url }}" alt="{{ match.card.name }} full card" loading="lazy" />
           {% if hover_image_url %}
           <div class="card-hover-preview art-hover-preview" aria-hidden="true">
@@ -40,6 +45,12 @@
         {% if match.card.has_image %}?{% else %}No img{% endif %}
       </div>
       {% endif %}
+      <div class="art-card-meta">
+        <a class="result-link art-card-name" href="/cards/{{ match.card.scryfall_id }}">{{ match.card.name }}</a>
+        {% if controls.show_match_details and match.explanation %}
+        <p class="result-explanation art-result-explanation">{{ match.explanation }}</p>
+        {% endif %}
+      </div>
       {% if similar_art_url %}
       <div class="art-card-actions">
         <a class="text-link art-similar-link" href="{{ similar_art_url }}">Find similar art</a>

@@ -611,7 +611,7 @@ Because it is simple, local-friendly, and lets the backend stay in Python.
 - `/search`
   - dedicated search results page with `name`, `oracle`, `semantic`, and `set_codes` controls
 - `/art-search`
-  - dedicated image-first results page with `query`, required `set_codes`, and scoped art retrieval
+  - dedicated image-first results page with one unified query surface, required `set_codes`, and scoped art retrieval
 - `/cards/{scryfall_id}`
   - card detail page
 - `/health`
@@ -642,22 +642,31 @@ flowchart TD
 ```mermaid
 flowchart TD
     A[Browser request to /art-search] --> B[FastAPI route]
-    B --> C[Parse query params into ArtSearchControls]
-    C --> D{Query and set scope present?}
+    B --> C[Parse ArtSearchControls or uploaded image]
+    C --> D{Set scope present?}
     D -- no --> E[Render validation/help message]
     D -- yes --> F[Check scoped image corpus and image-index state]
-    F -- fresh --> G[find_cards_by_image_query query=..., set_codes=...]
-    F -- stale or missing --> H[Render setup helper command]
-    G --> I[Prefer cached art_crop URLs]
-    I --> J[Jinja renders image-first results]
-    E --> J
-    H --> J
+    F -- stale or missing --> G[Render setup helper command]
+    F -- fresh --> H{Active input type}
+    H -- text prompt --> I[find_cards_by_image_query]
+    H -- reference card --> J[find_similar_card_art]
+    H -- uploaded image --> K[find_cards_by_similar_image]
+    I --> L[Prefer cached normal then art_crop URLs]
+    J --> L
+    K --> L
+    L --> M[Jinja renders image-first results and reference context]
+    E --> M
+    G --> M
 ```
 
-The current web app exposes only text-to-art retrieval through `/art-search`.
-Image-to-image retrieval is implemented in the Python API and notebooks first, which keeps the web
-layer read-only and avoids adding upload or local-file selection UX before the retrieval behavior is
-better evaluated.
+The current web app exposes both text-to-art and image-to-image retrieval through `/art-search`.
+The page uses one primary search surface: text by default, uploaded-image similarity when a file is
+dropped or chosen, and cached reference-card similarity when the user follows `Find similar art`
+from a result or card detail page.
+
+Uploaded images remain temporary request-scoped inputs. They are embedded locally for retrieval and
+shown back as previews in the rendered page, but they are not stored in SQLite or added to the
+persistent local image corpus.
 
 ### Important files
 
@@ -674,9 +683,11 @@ better evaluated.
 - `src/mtg_card_intel/web/templates/art_search.html`
   - dedicated art concept search page
 - `src/mtg_card_intel/web/templates/_art_search_form.html`
-  - art-search form partial with required set scope
+  - unified text-or-image art-search surface with required set scope
 - `src/mtg_card_intel/web/templates/_art_search_results.html`
-  - image-first art-search results partial
+  - image-first art-search results partial with score badges and optional match details
+- `src/mtg_card_intel/web/templates/_art_search_form_scripts.html`
+  - drag/drop, upload preview, and unified art-search box behavior
 - `src/mtg_card_intel/web/templates/card_detail.html`
   - first detail page
 
@@ -813,7 +824,6 @@ These are important for understanding the current state honestly.
 - full art-tag ingestion pipeline
 - richer Scryfall-like query parser
 - rulings/combo assistant/chatbot workflow
-- web upload or "find similar art" interaction for image-to-image retrieval
 - richer image-corpus controls in the UI
 
 The current web UI already exposes `Name`, `Oracle`, and `Concept` search modes for text search,

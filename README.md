@@ -300,7 +300,7 @@ Useful routes right now:
 
 - `/` — landing page and search playground
 - `/search` — dedicated name, Oracle-text, concept-search, and set-filtered results page
-- `/art-search` — dedicated art concept search page over scoped cached `art_crop` images
+- `/art-search` — dedicated art search page over scoped cached `art_crop` images, with one unified query box for text prompts, drag-and-drop uploads, and similar-art jumps from existing cards
 - `/cards/{scryfall_id}` — first local card detail page
 - `/health` — JSON health payload
 - `/static/app.css` — web stylesheet
@@ -317,6 +317,16 @@ That route stays offline-first and read-only as well: if the scoped image corpus
 missing or stale, the page blocks retrieval and shows the exact setup command for the current scope,
 for example `uv run scraifall setup image-search --sets LEA,DOM`.
 
+The `/art-search` page now uses one primary query surface:
+
+- type a text prompt such as `cat in the art`
+- drag and drop an image into the box to switch to uploaded-image similarity search
+- click `Choose image` as a file-picker fallback
+- arrive from `Find similar art` on a card and reuse that cached card art as the reference image
+
+Uploaded images are temporary request-scoped inputs. They are embedded locally for retrieval, shown
+back in the page as a preview, and are not stored in SQLite or added to the persistent image corpus.
+
 To display real cached card images in the web UI, build a local image corpus first:
 
 ```bash
@@ -327,7 +337,8 @@ The UI is read-only with respect to image acquisition. It prefers cached `normal
 back to cached `art_crop` images when available.
 
 The `Show match details` control in the advanced section is a browser-side presentation toggle. It
-shows or hides explanation text for returned matches without changing the underlying search.
+shows or hides explanation text for returned matches without changing the underlying search. Art
+results also show a compact similarity score badge by default.
 
 You can also build the app object directly from Python:
 

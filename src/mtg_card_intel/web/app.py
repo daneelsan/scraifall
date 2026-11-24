@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import base64
+import cgi
 from html import escape
+from io import BytesIO
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
@@ -30,6 +34,7 @@ from ..retrieval import (
     find_card_by_name,
     find_cards,
     find_cards_by_image_query,
+    find_cards_by_similar_image,
     find_similar_card_art,
 )
 from ..storage import SQLiteStore
@@ -71,12 +76,14 @@ class SearchControls:
 class ArtSearchControls:
     """Controls for the dedicated art concept search page."""
 
+    search_mode: str = "text"
     query: str = ""
     reference_card_id: str = ""
     set_codes_input: str = ""
     top_k: int = 9
     image_min_score: float | None = None
     image_min_score_input: str = ""
+    show_match_details: bool = False
 
 
 def release_year(released_at: str | None) -> str:
@@ -295,17 +302,83 @@ def _parse_controls(request: Request) -> SearchControls:
     )
 
 
-def _parse_art_controls(request: Request) -> ArtSearchControls:
-    """Parse request query parameters into typed art-search controls."""
+def _coerce_query_flag(value: Any) -> bool:
+    """Return ``True`` when one incoming form/query value is checkbox-like enabled."""
 
-    raw_top_k = request.query_params.get("top_k", "9")
+    if value is None:
+        return False
+    return str(value).strip().lower() not in {"0", "false", "off", "no", ""}
+
+
+def _infer_art_search_mode(
+    raw_mode: str | None,
+    *,
+    query: str,
+    reference_card_id: str,
+    has_upload: bool,
+) -> str:
+    """Infer the active art-search mode from explicit and legacy inputs."""
+
+    normalized = (raw_mode or "").strip().lower()
+    if normalized in {"text", "reference_card", "upload"}:
+        return normalized
+    if has_upload:
+        return "upload"
+    if reference_card_id and not query:
+        return "reference_card"
+    return "text"
+
+
+def _parse_art_post_body(content_type: str, body: bytes) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Parse urlencoded or multipart art-search POST bodies without extra deps."""
+
+    if content_type.startswith("multipart/form-data"):
+        field_storage = cgi.FieldStorage(
+            fp=BytesIO(body),
+            environ={
+                "REQUEST_METHOD": "POST",
+                "CONTENT_TYPE": content_type,
+                "CONTENT_LENGTH": str(len(body)),
+            },
+            keep_blank_values=True,
+        )
+        values: dict[str, Any] = {}
+        uploaded: dict[str, Any] | None = None
+        for key in field_storage.keys():
+            item = field_storage[key]
+            if isinstance(item, list):
+                item = item[0]
+            if getattr(item, "filename", None):
+                file_value = item.file.read() if item.file is not None else b""
+                uploaded = {
+                    "filename": item.filename,
+                    "content_type": item.type,
+                    "content": file_value,
+                }
+            else:
+                values[key] = item.value
+        return values, uploaded
+
+    parsed = parse_qs(body.decode("utf-8"), keep_blank_values=True)
+    values = {key: values[-1] for key, values in parsed.items() if values}
+    return values, None
+
+
+def _parse_art_controls_from_mapping(
+    values: Any,
+    *,
+    has_upload: bool = False,
+) -> ArtSearchControls:
+    """Parse query or multipart form values into typed art-search controls."""
+
+    raw_top_k = str(values.get("top_k", "9"))
     try:
         top_k = int(raw_top_k)
     except ValueError:
         top_k = 9
     top_k = max(1, min(top_k, 20))
 
-    image_min_score_input = request.query_params.get("image_min_score", "").strip()
+    image_min_score_input = str(values.get("image_min_score", "")).strip()
     image_min_score = None
     if image_min_score_input:
         try:
@@ -315,14 +388,31 @@ def _parse_art_controls(request: Request) -> ArtSearchControls:
         else:
             image_min_score = max(0.0, min(parsed_min_score, 1.0))
 
+    query = str(values.get("query", "")).strip()
+    reference_card_id = str(values.get("reference_card_id", "")).strip()
+    search_mode = _infer_art_search_mode(
+        values.get("search_mode"),
+        query=query,
+        reference_card_id=reference_card_id,
+        has_upload=has_upload,
+    )
+
     return ArtSearchControls(
-        query=request.query_params.get("query", "").strip(),
-        reference_card_id=request.query_params.get("reference_card_id", "").strip(),
-        set_codes_input=request.query_params.get("set_codes", "").strip(),
+        search_mode=search_mode,
+        query=query,
+        reference_card_id=reference_card_id,
+        set_codes_input=str(values.get("set_codes", "")).strip(),
         top_k=top_k,
         image_min_score=image_min_score,
         image_min_score_input=image_min_score_input,
+        show_match_details=_coerce_query_flag(values.get("show_match_details")),
     )
+
+
+def _parse_art_controls(request: Request) -> ArtSearchControls:
+    """Parse request query parameters into typed art-search controls."""
+
+    return _parse_art_controls_from_mapping(request.query_params)
 
 
 def _filter_matches(matches: list[CardMatch], *, has_image_only: bool) -> list[CardMatch]:
@@ -467,6 +557,15 @@ def _build_query_interpretation(controls: SearchControls) -> dict[str, Any] | No
 def _build_art_example_call(controls: ArtSearchControls) -> str:
     """Render a small Python-call preview for the art concept search page."""
 
+    if controls.search_mode == "upload":
+        call_parts = ['query_image_path="uploaded_reference_image"', f"top_k={controls.top_k}"]
+        set_codes = _parse_set_codes(controls.set_codes_input)
+        if set_codes:
+            call_parts.append(f"set_codes={set_codes!r}")
+        if controls.image_min_score is not None:
+            call_parts.append(f"min_score={controls.image_min_score:.2f}")
+        return "find_cards_by_similar_image(" + ", ".join(call_parts) + ")"
+
     if controls.reference_card_id and not controls.query:
         call_parts = [
             f'card_id="{controls.reference_card_id}"',
@@ -597,6 +696,48 @@ def _card_similar_art_url(card: CardRecord) -> str | None:
     return _similar_art_search_url(card, set_codes_input=card.set_code or "")
 
 
+def _uploaded_image_to_data_url(content: bytes, content_type: str | None) -> str:
+    """Return a browser-safe data URL for an uploaded reference image preview."""
+
+    mime_type = content_type or "image/jpeg"
+    encoded = base64.b64encode(content).decode("ascii")
+    return f"data:{mime_type};base64,{encoded}"
+
+
+def _art_reference_context(
+    controls: ArtSearchControls,
+    *,
+    reference_card: CardRecord | None,
+    uploaded_image_name: str | None,
+    uploaded_image_preview_url: str | None,
+) -> dict[str, Any]:
+    """Build a small context block describing how art retrieval was run."""
+
+    set_codes = _parse_set_codes(controls.set_codes_input)
+    if controls.search_mode == "upload":
+        mode_label = "Uploaded image"
+        summary = uploaded_image_name or "Uploaded reference image"
+    elif controls.search_mode == "reference_card":
+        mode_label = "Reference card"
+        summary = reference_card.name if reference_card is not None else controls.reference_card_id
+    else:
+        mode_label = "Text prompt"
+        summary = controls.query or "Art concept prompt"
+    return {
+        "mode_label": mode_label,
+        "summary": summary,
+        "set_scope": ", ".join(code.upper() for code in set_codes) if set_codes else "—",
+        "top_k": controls.top_k,
+        "image_min_score": (
+            f"{controls.image_min_score:.2f}"
+            if controls.image_min_score is not None
+            else f"{get_settings().image_score_threshold:.2f}"
+        ),
+        "preview_url": uploaded_image_preview_url,
+        "preview_alt": uploaded_image_name or summary,
+    }
+
+
 def _image_index_state(
     *,
     set_codes: list[str],
@@ -686,10 +827,21 @@ def _art_search_status_message(controls: ArtSearchControls, state: dict[str, Any
 
 def _art_search_results(
     controls: ArtSearchControls,
+    *,
+    uploaded_image_path: str | None = None,
 ) -> tuple[list[CardMatch], str | None, dict[str, Any] | None]:
     """Run scoped art concept retrieval and return matches plus readiness state."""
 
-    if not controls.query and not controls.reference_card_id:
+    if controls.search_mode == "reference_card" and not controls.reference_card_id:
+        return [], "Reference-card mode requires opening this page from Find similar art.", None
+
+    if (
+        controls.search_mode == "upload"
+        and not uploaded_image_path
+    ):
+        return [], "Upload mode requires a reference image file.", None
+
+    if not controls.query and not controls.reference_card_id and not uploaded_image_path:
         return [], None, None
 
     set_codes = _parse_set_codes(controls.set_codes_input)
@@ -707,7 +859,19 @@ def _art_search_results(
     if state.get("status") != "fresh":
         return [], _art_search_status_message(controls, state), state
 
-    if controls.query:
+    if controls.search_mode == "upload":
+        image_query_kwargs = {
+            "query_image_path": uploaded_image_path,
+            "top_k": controls.top_k,
+            "set_codes": set_codes,
+        }
+        if controls.image_min_score is not None:
+            image_query_kwargs["min_score"] = controls.image_min_score
+        try:
+            matches = find_cards_by_similar_image(**image_query_kwargs)
+        except FileNotFoundError as exc:
+            return [], str(exc), state
+    elif controls.query:
         image_query_kwargs: dict[str, Any] = {
             "query": controls.query,
             "top_k": controls.top_k,
@@ -730,6 +894,8 @@ def _art_search_results(
             return [], str(exc), state
     if matches:
         return matches, None, state
+    if controls.search_mode == "upload":
+        return [], "No visually similar card art found for the uploaded image in this scoped local image corpus.", state
     if controls.reference_card_id and not controls.query:
         return [], "No visually similar card art found in the scoped local image corpus.", state
     return [], "No matching card art found in the scoped local image corpus.", state
@@ -804,6 +970,92 @@ def _fetch_card_record(card_id: str) -> CardRecord | None:
     return store.fetch_card_by_id(card_id)
 
 
+def _render_art_search_page(
+    request: Request,
+    controls: ArtSearchControls,
+    *,
+    uploaded_image_name: str | None = None,
+    uploaded_image_preview_url: str | None = None,
+    uploaded_image_path: str | None = None,
+) -> HTMLResponse:
+    """Render the art-search page for text, reference-card, or upload modes."""
+
+    settings = get_settings()
+    matches: list[CardMatch] = []
+    status_message: str | None = None
+    art_display_image_urls: dict[str, str] = {}
+    art_hover_image_urls: dict[str, str] = {}
+    similar_art_search_urls: dict[str, str] = {}
+    image_index_state: dict[str, Any] | None = None
+    scoped_image_cache_summary = ImageCacheSummary()
+    reference_card = None
+    has_query = bool(
+        controls.search_mode in {"reference_card", "upload"}
+        or controls.query
+        or controls.reference_card_id
+        or uploaded_image_path
+    )
+    set_codes = _parse_set_codes(controls.set_codes_input)
+
+    if settings.database_path.exists():
+        scoped_image_cache_summary = get_image_cache_summary(
+            set_codes=set_codes,
+            settings=settings,
+        )
+        if controls.reference_card_id:
+            reference_card = _fetch_card_record(controls.reference_card_id)
+
+    if settings.database_path.exists() and has_query:
+        matches, status_message, image_index_state = _art_search_results(
+            controls,
+            uploaded_image_path=uploaded_image_path,
+        )
+        art_display_image_urls = _match_image_urls(
+            matches,
+            preferred_versions=("normal", "art_crop"),
+        )
+        art_hover_image_urls = _match_image_urls(
+            matches,
+            preferred_versions=("art_crop", "normal"),
+        )
+        similar_art_search_urls = _similar_art_search_urls(
+            matches,
+            set_codes_input=controls.set_codes_input,
+        )
+    elif has_query:
+        status_message = "Local database not found yet. Run sync_bulk_data() first."
+
+    if image_index_state is None and set_codes:
+        image_index_state = _image_index_state(set_codes=set_codes, image_version="art_crop")
+
+    return _render_template(
+        request,
+        "art_search.html",
+        {
+            "controls": controls,
+            "matches": matches,
+            "art_display_image_urls": art_display_image_urls,
+            "art_hover_image_urls": art_hover_image_urls,
+            "similar_art_search_urls": similar_art_search_urls,
+            "status_message": status_message,
+            "result_count": len(matches),
+            "example_call": _build_art_example_call(controls),
+            "page_title": "Art concept search · ScrAIFall",
+            "image_cache_summary": scoped_image_cache_summary,
+            "image_index_state": image_index_state,
+            "reference_card": reference_card,
+            "reference_context": _art_reference_context(
+                controls,
+                reference_card=reference_card,
+                uploaded_image_name=uploaded_image_name,
+                uploaded_image_preview_url=uploaded_image_preview_url,
+            ),
+            "uploaded_image_preview_url": uploaded_image_preview_url,
+            "uploaded_image_name": uploaded_image_name,
+        },
+    )
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI app for the server-rendered UI."""
 
@@ -867,63 +1119,60 @@ def create_app() -> FastAPI:
         """Render the dedicated art concept search page for cached local images."""
 
         controls = _parse_art_controls(request)
-        matches: list[CardMatch] = []
-        status_message: str | None = None
-        art_display_image_urls: dict[str, str] = {}
-        art_hover_image_urls: dict[str, str] = {}
-        similar_art_search_urls: dict[str, str] = {}
-        image_index_state: dict[str, Any] | None = None
-        scoped_image_cache_summary = ImageCacheSummary()
-        reference_card = None
-        has_query = bool(controls.query or controls.reference_card_id)
-        set_codes = _parse_set_codes(controls.set_codes_input)
+        return _render_art_search_page(request, controls)
 
-        if settings.database_path.exists():
-            scoped_image_cache_summary = get_image_cache_summary(
-                set_codes=set_codes,
-                settings=settings,
-            )
-            if controls.reference_card_id:
-                reference_card = _fetch_card_record(controls.reference_card_id)
+    @app.post("/art-search", response_class=HTMLResponse)
+    async def art_search_upload_page(request: Request) -> HTMLResponse:
+        """Handle uploaded-image art search without persisting user files."""
 
-        if settings.database_path.exists() and has_query:
-            matches, status_message, image_index_state = _art_search_results(controls)
-            art_display_image_urls = _match_image_urls(
-                matches,
-                preferred_versions=("normal", "art_crop"),
-            )
-            art_hover_image_urls = _match_image_urls(
-                matches,
-                preferred_versions=("art_crop", "normal"),
-            )
-            similar_art_search_urls = _similar_art_search_urls(
-                matches,
-                set_codes_input=controls.set_codes_input,
-            )
-        elif has_query:
-            status_message = "Local database not found yet. Run sync_bulk_data() first."
-
-        if image_index_state is None and set_codes:
-            image_index_state = _image_index_state(set_codes=set_codes, image_version="art_crop")
-
-        return _render_template(
-            request,
-            "art_search.html",
-            {
-                "controls": controls,
-                "matches": matches,
-                "art_display_image_urls": art_display_image_urls,
-                "art_hover_image_urls": art_hover_image_urls,
-                "similar_art_search_urls": similar_art_search_urls,
-                "status_message": status_message,
-                "result_count": len(matches),
-                "example_call": _build_art_example_call(controls),
-                "page_title": "Art concept search · ScrAIFall",
-                "image_cache_summary": scoped_image_cache_summary,
-                "image_index_state": image_index_state,
-                "reference_card": reference_card,
-            },
+        content_type = request.headers.get("content-type", "")
+        body = await request.body()
+        form, uploaded_file = _parse_art_post_body(content_type, body)
+        has_upload = bool(
+            uploaded_file is not None
+            and uploaded_file.get("filename")
+            and str(uploaded_file["filename"]).strip()
         )
+        controls = _parse_art_controls_from_mapping(form, has_upload=has_upload)
+
+        if controls.search_mode != "upload":
+            return _render_art_search_page(request, controls)
+
+        if not has_upload:
+            return _render_art_search_page(request, controls)
+
+        if uploaded_file["content_type"] and not str(uploaded_file["content_type"]).startswith("image/"):
+            return _render_art_search_page(
+                request,
+                controls,
+                uploaded_image_name=uploaded_file["filename"],
+            )
+
+        content = uploaded_file["content"]
+        if not content:
+            return _render_art_search_page(
+                request,
+                controls,
+                uploaded_image_name=uploaded_file["filename"],
+            )
+
+        suffix = Path(uploaded_file["filename"] or "reference-image").suffix or ".jpg"
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as handle:
+            handle.write(content)
+            temp_path = handle.name
+        try:
+            return _render_art_search_page(
+                request,
+                controls,
+                uploaded_image_name=uploaded_file["filename"],
+                uploaded_image_preview_url=_uploaded_image_to_data_url(
+                    content,
+                    uploaded_file["content_type"],
+                ),
+                uploaded_image_path=temp_path,
+            )
+        finally:
+            Path(temp_path).unlink(missing_ok=True)
 
     @app.get("/cards/{card_id}", response_class=HTMLResponse)
     def card_detail(request: Request, card_id: str) -> HTMLResponse:

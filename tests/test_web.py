@@ -215,10 +215,16 @@ class WebAppTests(unittest.TestCase):
         text = response.text
         self.assertIn("Art concept search", text)
         self.assertIn('action="/art-search"', text)
+        self.assertIn('name="search_mode" value="text"', text)
         self.assertIn('name="query"', text)
+        self.assertIn('name="reference_image"', text)
         self.assertIn('name="set_codes"', text)
         self.assertIn('name="image_min_score"', text)
+        self.assertIn('name="show_match_details"', text)
         self.assertIn("Search art", text)
+        self.assertIn("Describe the art, or drop an image here", text)
+        self.assertIn("Choose image", text)
+        self.assertIn("Clear image", text)
         self.assertIn("cat in the art", text)
 
     def test_art_search_requires_set_scope(self):
@@ -332,7 +338,8 @@ class WebAppTests(unittest.TestCase):
             "/art-search?reference_card_id=bolt&amp;set_codes=LEA",
             text,
         )
-        self.assertNotIn("Lightning Bolt</a>", text)
+        self.assertIn("Lightning Bolt</a>", text)
+        self.assertIn("0.61", text)
 
     def test_art_search_reference_card_invokes_similar_art_query(self):
         self._mark_image_index_fresh(set_codes=["lea"])
@@ -373,6 +380,66 @@ class WebAppTests(unittest.TestCase):
             set_codes=["lea"],
             min_score=0.2,
         )
+
+    def test_art_search_upload_invokes_similar_image_query(self):
+        self._mark_image_index_fresh(set_codes=["lea"])
+
+        with patch(
+            "mtg_card_intel.web.app.find_cards_by_similar_image",
+            return_value=[
+                CardMatch(
+                    card=self.store.fetch_card_by_id("bolt"),
+                    score=0.67,
+                    mode="image_similarity",
+                    explanation="Image similarity match with cosine-derived score 0.670 from art_crop",
+                )
+            ],
+        ) as similar_image_mock:
+            response = self.client.post(
+                "/art-search",
+                data={
+                    "search_mode": "upload",
+                    "set_codes": "LEA",
+                    "top_k": "9",
+                    "image_min_score": "0.20",
+                    "show_match_details": "1",
+                },
+                files={
+                    "reference_image": ("reference-cat.jpg", b"fake-image-bytes", "image/jpeg")
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("Uploaded image", text)
+        self.assertIn("reference-cat.jpg", text)
+        self.assertIn("data:image/jpeg;base64,", text)
+        self.assertIn("0.67", text)
+        self.assertIn("Image similarity match with cosine-derived score 0.670", text)
+        self.assertIn(
+            "find_cards_by_similar_image(query_image_path=&#34;uploaded_reference_image&#34;, top_k=9, set_codes=[&#39;lea&#39;], min_score=0.20)",
+            text,
+        )
+        called_kwargs = similar_image_mock.call_args.kwargs
+        self.assertEqual(called_kwargs["top_k"], 9)
+        self.assertEqual(called_kwargs["set_codes"], ["lea"])
+        self.assertEqual(called_kwargs["min_score"], 0.2)
+        self.assertTrue(str(called_kwargs["query_image_path"]).endswith(".jpg"))
+
+    def test_art_search_upload_requires_file(self):
+        self._mark_image_index_fresh(set_codes=["lea"])
+
+        response = self.client.post(
+            "/art-search",
+            data={
+                "search_mode": "upload",
+                "set_codes": "LEA",
+                "top_k": "9",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Upload mode requires a reference image file.", response.text)
 
     def test_search_page_renders_matching_cards(self):
         response = self.client.get(

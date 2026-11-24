@@ -10,6 +10,18 @@
     const copyButton = document.querySelector('[data-copy-art-setup-command]');
     const thresholdInput = document.querySelector('[data-image-threshold-input]');
     const thresholdValue = document.querySelector('[data-image-threshold-value]');
+    const modeInput = document.querySelector('[data-art-search-mode]');
+    const queryInput = document.querySelector('[data-art-query-input]');
+    const fileInput = document.querySelector('[data-art-file-input]');
+    const fileTrigger = document.querySelector('[data-art-file-trigger]');
+    const clearButton = document.querySelector('[data-art-clear-image]');
+    const dropzone = document.querySelector('[data-art-dropzone]');
+    const previewContainer = document.querySelector('[data-art-upload-preview]');
+    const previewImage = document.querySelector('[data-art-upload-preview-image]');
+    const filenameLabel = document.querySelector('[data-art-upload-filename]');
+    const hint = document.querySelector('[data-art-surface-hint]');
+    const dropzoneHelp = document.querySelector('[data-art-dropzone-help]');
+    const referenceCardId = document.querySelector('[data-reference-card-id]');
 
     const syncThresholdLabel = () => {
       if (!thresholdInput || !thresholdValue) {
@@ -19,18 +31,170 @@
       thresholdValue.textContent = numericValue.toFixed(2);
     };
 
+    const hasUpload = () => Boolean(fileInput && fileInput.files && fileInput.files.length);
+    const hasReferenceCard = () => Boolean(referenceCardId && referenceCardId.value && !queryInput?.value.trim());
+    const activeMode = () => {
+      if (hasUpload()) {
+        return 'upload';
+      }
+      if (hasReferenceCard()) {
+        return 'reference_card';
+      }
+      return 'text';
+    };
+
+    const setHintText = (mode, filename = '') => {
+      if (!hint || !dropzoneHelp) {
+        return;
+      }
+      if (mode === 'upload') {
+        const label = filename || 'your uploaded image';
+        hint.innerHTML = 'The current query uses your temporary uploaded image against the scoped cached <code>art_crop</code> index.';
+        dropzoneHelp.textContent = `Using ${label} for similarity search.`;
+      } else if (mode === 'reference_card') {
+        hint.innerHTML = 'The current query uses cached art from the linked reference card. Typing a prompt switches back to text search.';
+        dropzoneHelp.textContent = 'Using cached card art until you type a prompt or choose an image.';
+      } else {
+        hint.innerHTML = 'Type a prompt normally, or drag and drop an image to search by similar art.';
+        dropzoneHelp.textContent = 'Drag and drop an image here to search by similar art.';
+      }
+    };
+
+    const syncPreviewVisibility = () => {
+      if (!previewContainer || !clearButton || !dropzone) {
+        return;
+      }
+      const mode = activeMode();
+      if (modeInput) {
+        modeInput.value = mode;
+      }
+      const uploadActive = mode === 'upload';
+      previewContainer.classList.toggle('art-upload-preview-hidden', !uploadActive);
+      dropzone.classList.toggle('art-query-surface-has-image', uploadActive);
+      clearButton.hidden = !uploadActive;
+      if (!uploadActive && previewImage) {
+        previewImage.hidden = true;
+      }
+      setHintText(mode, filenameLabel?.textContent || '');
+      if (!searchForm) {
+        return;
+      }
+      if (uploadActive) {
+        searchForm.method = 'post';
+        searchForm.enctype = 'multipart/form-data';
+      } else {
+        searchForm.method = 'get';
+        searchForm.enctype = 'application/x-www-form-urlencoded';
+      }
+    };
+
+    const showPreview = (file) => {
+      if (!file || !previewImage || !filenameLabel) {
+        syncPreviewVisibility();
+        return;
+      }
+      filenameLabel.textContent = file.name;
+      const reader = new FileReader();
+      reader.onload = () => {
+        previewImage.src = String(reader.result || '');
+        previewImage.hidden = false;
+      };
+      reader.readAsDataURL(file);
+      syncPreviewVisibility();
+    };
+
+    const clearUpload = () => {
+      if (fileInput) {
+        fileInput.value = '';
+      }
+      if (previewImage) {
+        previewImage.src = '';
+        previewImage.hidden = true;
+      }
+      if (filenameLabel) {
+        filenameLabel.textContent = 'No image selected';
+      }
+      syncPreviewVisibility();
+    };
+
     if (searchForm && searchButton && loadingNote) {
       searchForm.addEventListener('submit', () => {
+        const mode = activeMode();
+        if (modeInput) {
+          modeInput.value = mode;
+        }
         searchButton.disabled = true;
         searchButton.textContent = 'Searching...';
         loadingNote.hidden = false;
-        loadingNote.textContent = 'Searching local art concept index... This can take a moment on CPU.';
+        loadingNote.textContent = mode === 'upload'
+          ? 'Searching local art index from your uploaded reference image... This can take a moment on CPU.'
+          : 'Searching local art concept index... This can take a moment on CPU.';
       });
     }
 
     if (thresholdInput) {
       syncThresholdLabel();
       thresholdInput.addEventListener('input', syncThresholdLabel);
+    }
+
+    if (fileTrigger && fileInput) {
+      fileTrigger.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (file) {
+          showPreview(file);
+        } else {
+          clearUpload();
+        }
+      });
+    }
+
+    if (clearButton) {
+      clearButton.addEventListener('click', clearUpload);
+    }
+
+    if (queryInput) {
+      queryInput.addEventListener('input', () => {
+        if (queryInput.value.trim() && fileInput) {
+          fileInput.value = '';
+        }
+        syncPreviewVisibility();
+      });
+    }
+
+    if (dropzone && fileInput) {
+      const stop = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      ['dragenter', 'dragover'].forEach((eventName) => {
+        dropzone.addEventListener(eventName, (event) => {
+          stop(event);
+          dropzone.classList.add('art-query-surface-dragover');
+        });
+      });
+      ['dragleave', 'drop'].forEach((eventName) => {
+        dropzone.addEventListener(eventName, (event) => {
+          stop(event);
+          dropzone.classList.remove('art-query-surface-dragover');
+        });
+      });
+      dropzone.addEventListener('drop', (event) => {
+        const files = event.dataTransfer?.files;
+        if (!files || !files.length) {
+          return;
+        }
+        const file = files[0];
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        fileInput.files = transfer.files;
+        showPreview(file);
+      });
+    }
+
+    syncPreviewVisibility();
+    if (previewImage && previewImage.getAttribute('src')) {
+      previewImage.hidden = false;
     }
 
     if (!setInput || !helper || !trigger || !output) {

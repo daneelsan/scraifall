@@ -1,10 +1,11 @@
 <form class="search-form art-search-form" action="/art-search" method="get">
+  <input type="hidden" name="search_mode" value="{{ controls.search_mode }}" data-art-search-mode />
   {% if controls.reference_card_id %}
-  <input type="hidden" name="reference_card_id" value="{{ controls.reference_card_id }}" />
+  <input type="hidden" name="reference_card_id" value="{{ controls.reference_card_id }}" data-reference-card-id />
   {% endif %}
 
-  {% if reference_card and not controls.query %}
-  <div class="reference-art-banner">
+  {% if reference_card and controls.search_mode == "reference_card" and not controls.query %}
+  <div class="reference-art-banner" data-reference-card-banner>
     <span>
       Using <strong>{{ reference_card.name }}</strong> as the reference art.
     </span>
@@ -17,18 +18,82 @@
   </div>
   {% endif %}
 
-  <div class="art-query-top-row">
-    <label class="field-group art-query-field" for="query">
-      <span>Art concept search</span>
-      <input
-        id="query"
-        name="query"
-        type="search"
-        aria-label="Art search query"
-        placeholder="Describe the art — e.g. cat in the art"
-        value="{{ controls.query }}"
+  <div
+    class="art-query-surface {% if controls.search_mode == 'upload' %}art-query-surface-has-image{% endif %}"
+    data-art-dropzone
+  >
+    <div class="art-query-surface-main">
+      <label class="field-group art-query-field" for="query">
+        <span>Art concept search</span>
+        <input
+          id="query"
+          name="query"
+          type="search"
+          aria-label="Art search query"
+          placeholder="Describe the art, or drop an image here"
+          value="{{ controls.query }}"
+          data-art-query-input
+        />
+      </label>
+
+      <div class="art-query-upload-actions">
+        <input
+          id="reference_image"
+          name="reference_image"
+          type="file"
+          accept="image/*"
+          aria-label="Reference image upload"
+          hidden
+          data-art-file-input
+        />
+        <button class="secondary-button" type="button" data-art-file-trigger>Choose image</button>
+        <button
+          class="secondary-button"
+          type="button"
+          data-art-clear-image
+          {% if controls.search_mode != "upload" %}hidden{% endif %}
+        >
+          Clear image
+        </button>
+      </div>
+    </div>
+
+    <div
+      class="art-upload-preview {% if controls.search_mode != 'upload' %}art-upload-preview-hidden{% endif %}"
+      data-art-upload-preview
+    >
+      {% if uploaded_image_preview_url %}
+      <img
+        src="{{ uploaded_image_preview_url }}"
+        alt="{{ uploaded_image_name or 'Uploaded reference image' }}"
+        class="art-upload-preview-image"
+        data-art-upload-preview-image
       />
-    </label>
+      {% else %}
+      <img
+        src=""
+        alt="Uploaded reference preview"
+        class="art-upload-preview-image"
+        data-art-upload-preview-image
+        hidden
+      />
+      {% endif %}
+      <div class="art-upload-preview-copy">
+        <strong data-art-upload-filename>{{ uploaded_image_name or 'No image selected' }}</strong>
+        <p class="help-text" data-art-dropzone-help>
+          {% if controls.search_mode == "upload" %}
+          Using your uploaded image for similarity search.
+          {% elif controls.search_mode == "reference_card" and reference_card %}
+          Using cached art from {{ reference_card.name }} until you type a prompt or choose an image.
+          {% else %}
+          Drag and drop an image here to search by similar art.
+          {% endif %}
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div class="art-query-submit-row">
     <button class="art-search-submit" type="submit" data-art-search-submit>Search art</button>
   </div>
 
@@ -64,8 +129,14 @@
     </div>
   </div>
 
-  <p class="search-mode-hint help-text">
-    Art concept search uses a local image index over cached <code>art_crop</code> images.
+  <p class="search-mode-hint help-text" data-art-surface-hint>
+    {% if controls.search_mode == "upload" %}
+    The current query uses your temporary uploaded image against the scoped cached <code>art_crop</code> index.
+    {% elif controls.search_mode == "reference_card" and reference_card %}
+    The current query uses cached art from <strong>{{ reference_card.name }}</strong>. Typing a prompt switches back to text search.
+    {% else %}
+    Type a prompt normally, or drag and drop an image to search by similar art.
+    {% endif %}
   </p>
 
   <p class="search-loading-note" data-art-search-loading hidden aria-live="polite"></p>
@@ -99,6 +170,10 @@
         <small class="help-text semantic-threshold-help">Lower = broader art matches, higher = stricter visual matches.</small>
       </label>
 
+      <label class="toggle-field art-match-details-toggle">
+        <input type="checkbox" name="show_match_details" value="1" {% if controls.show_match_details %}checked{% endif %} />
+        <span>Show match details</span>
+      </label>
     </div>
   </details>
 </form>
