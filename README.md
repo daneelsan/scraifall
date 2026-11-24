@@ -36,6 +36,14 @@ By default, the ingestion pipeline only persists image metadata for the `normal`
 variants. That keeps the SQLite database smaller while preserving the two most useful versions for
 inspection and future visual workflows.
 
+## Current demo boundaries
+
+- Text search runs over the full synced SQLite corpus, but art search runs only over the saved or explicitly overridden image universe.
+- Art search is offline-first and read-only: the web app never downloads images or builds indexes on demand.
+- Uploaded reference images are temporary request-scoped inputs and are not added to the persistent corpus.
+- For local image-to-image search, `JPEG` and `PNG` are the supported demo formats; formats such as `.heic` are rejected with a conversion hint.
+- Image similarity scores are relative retrieval signals within the active universe, not probabilities or content labels.
+
 ## Architecture
 
 For a fuller walkthrough of the whole system, including current local storage sizes for `SQLite`,
@@ -296,14 +304,14 @@ uv run jupyter lab notebooks/06_evaluation.ipynb
 `setup image-search` also saves those sets as the project's default image universe. That default is
 used by `/art-search`, image-status reporting, and helper commands until it is overridden.
 
-Manage that saved scope explicitly with:
+Manage that saved universe explicitly with:
 
 ```bash
 uv run scraifall config image-scope --sets LEA,DOM
 uv run scraifall config image-scope --clear
 ```
 
-The setup CLI prints a compact image-corpus and image-index status summary at the end of image-related runs, including the selected scope, cached counts, image model, and latest index completion state.
+The setup CLI prints a compact image-corpus and image-index status summary at the end of image-related runs, including the active universe, cached counts, image model, and latest index completion state.
 
 Then open [http://127.0.0.1:8000](http://127.0.0.1:8000).
 Useful routes right now:
@@ -352,7 +360,8 @@ back to cached `art_crop` images when available.
 
 The `Show match details` control in the advanced section is a browser-side presentation toggle. It
 shows or hides explanation text for returned matches without changing the underlying search. Art
-results also show a compact similarity score badge by default.
+results also show a compact similarity score badge by default, and uploaded-image runs explain that
+the ranking comes from local image-to-image similarity within the active universe.
 
 You can also build the app object directly from Python:
 

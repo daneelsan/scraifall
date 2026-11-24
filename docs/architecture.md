@@ -617,7 +617,7 @@ Because it is simple, local-friendly, and lets the backend stay in Python.
 - `/search`
   - dedicated search results page with `name`, `oracle`, `semantic`, and `set_codes` controls
 - `/art-search`
-  - dedicated image-first results page with one unified query surface, required `set_codes`, and scoped art retrieval
+  - dedicated image-first results page with one unified query surface, saved-universe fallback, and scoped art retrieval
 - `/cards/{scryfall_id}`
   - card detail page
 - `/health`
@@ -649,9 +649,9 @@ flowchart TD
 flowchart TD
     A[Browser request to /art-search] --> B[FastAPI route]
     B --> C[Parse ArtSearchControls or uploaded image]
-    C --> D{Set scope present?}
+    C --> D{Explicit sets or saved universe?}
     D -- no --> E[Render validation/help message]
-    D -- yes --> F[Check scoped image corpus and image-index state]
+    D -- yes --> F[Check active image universe and image-index state]
     F -- stale or missing --> G[Render setup helper command]
     F -- fresh --> H{Active input type}
     H -- text prompt --> I[find_cards_by_image_query]
@@ -669,6 +669,10 @@ The current web app exposes both text-to-art and image-to-image retrieval throug
 The page uses one primary search surface: text by default, uploaded-image similarity when a file is
 dropped or chosen, and cached reference-card similarity when the user follows `Find similar art`
 from a result or card detail page.
+
+For reporting purposes, it is useful to think of `/art-search` as a controlled demo surface over a
+local image universe rather than an open-ended web search box. Retrieval quality depends directly
+on which sets are present in that universe and which cached `art_crop` images were indexed.
 
 Uploaded images remain temporary request-scoped inputs. They are embedded locally for retrieval and
 shown back as previews in the rendered page, but they are not stored in SQLite or added to the

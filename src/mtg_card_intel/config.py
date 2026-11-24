@@ -48,7 +48,7 @@ def _resolve_default_image_sets(
     *,
     fallback: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
-    """Resolve the active default image scope from env, disk, or a fallback."""
+    """Resolve the active default image universe from env, disk, or a fallback."""
 
     env_default_sets = os.environ.get("MTG_CARD_INTEL_DEFAULT_IMAGE_SETS", "")
     if env_default_sets.strip():
@@ -141,7 +141,7 @@ def persist_default_image_sets(
     *,
     settings: Settings | None = None,
 ) -> Settings:
-    """Persist the project-level default image scope and update active settings."""
+    """Persist the project-level default image universe and update active settings."""
 
     active_settings = settings or get_settings()
     active_settings.default_image_sets = _normalize_set_codes(set_codes)

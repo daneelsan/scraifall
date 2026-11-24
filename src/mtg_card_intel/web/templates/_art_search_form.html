@@ -148,7 +148,7 @@
 
   <p class="search-mode-hint help-text" data-art-surface-hint>
     {% if controls.search_mode == "upload" %}
-    The current query uses your temporary uploaded image against the scoped cached <code>art_crop</code> index.
+    The current query uses your temporary uploaded image against the active cached <code>art_crop</code> image universe.
     {% elif controls.search_mode == "reference_card" and reference_card %}
     The current query uses cached art from <strong>{{ reference_card.name }}</strong>. Typing a prompt switches back to prompt-based art search.
     {% else %}

@@ -34,11 +34,19 @@ def _parse_sets(raw_value: str | None) -> list[str]:
 
 
 def _format_set_scope(set_codes: list[str]) -> str:
-    """Render a human-friendly set scope label for CLI output."""
+    """Render a human-friendly image-universe label for CLI output."""
 
     if not set_codes:
         return "all cached sets"
     return ",".join(code.upper() for code in set_codes)
+
+
+def _format_default_universe(set_codes: list[str]) -> str:
+    """Render the saved default image universe for status output."""
+
+    if not set_codes:
+        return "not set"
+    return f"{len(set_codes)} sets ({_format_set_scope(set_codes)})"
 
 
 def _verbosity(args: argparse.Namespace) -> bool:
@@ -69,9 +77,9 @@ def _print_image_cache_status(set_codes: list[str]) -> None:
     """Print a compact image-corpus coverage summary for the selected scope."""
 
     summary = get_image_cache_summary(set_codes=set_codes)
-    scope = _format_set_scope(summary.set_codes or set_codes)
+    universe = _format_set_scope(summary.set_codes or set_codes)
     print(
-        f"[scraifall] Image corpus status: scope={scope}, total_cards={summary.total_cards}, "
+        f"[scraifall] Image corpus status: universe={universe}, total_cards={summary.total_cards}, "
         f"cached_normal={summary.cached_cards_by_version.get('normal', 0)}, "
         f"cached_art_crop={summary.cached_cards_by_version.get('art_crop', 0)}"
     )
@@ -99,18 +107,18 @@ def _print_image_index_status(*, image_version: str, set_codes: list[str]) -> No
         set_codes=set_codes,
         source_stats=source_stats,
     )
-    scope = _format_set_scope(set_codes)
+    universe = _format_set_scope(set_codes)
 
     if latest_run is None:
         print(
-            f"[scraifall] Image index status: scope={scope}, version={image_version}, "
+            f"[scraifall] Image index status: universe={universe}, version={image_version}, "
             f"model={settings.local_image_embedding_model}, cached_source_images={source_stats['cached_count']}, "
             "index=missing"
         )
         return
 
     print(
-        f"[scraifall] Image index status: scope={scope}, version={image_version}, "
+        f"[scraifall] Image index status: universe={universe}, version={image_version}, "
         f"model={settings.local_image_embedding_model}, indexed_count={int(latest_run['indexed_count'] or 0)}, "
         f"cached_source_images={source_stats['cached_count']}, last_completed={latest_run['ended_at']}"
     )
@@ -246,6 +254,10 @@ def _status_payload(*, set_codes: list[str], image_version: str) -> dict:
     payload = {
         "project_root": str(settings.project_root),
         "default_image_sets": list(settings.default_image_sets),
+        "default_image_universe": {
+            "count": len(settings.default_image_sets),
+            "set_codes": list(settings.default_image_sets),
+        },
         "database": {
             "path": str(settings.database_path),
             "exists": settings.database_path.exists(),
@@ -283,8 +295,8 @@ def _print_status(*, set_codes: list[str], image_version: str) -> None:
     payload = _status_payload(set_codes=set_codes, image_version=image_version)
     print(f"[scraifall] Project root: {payload['project_root']}")
     print(
-        "[scraifall] Default image scope: "
-        f"{_format_set_scope(payload['default_image_sets']) if payload['default_image_sets'] else 'not set'}"
+        "[scraifall] Default image universe: "
+        f"{_format_default_universe(payload['default_image_sets'])}"
     )
     print(
         f"[scraifall] SQLite: path={payload['database']['path']}, exists={payload['database']['exists']}, "
@@ -311,13 +323,13 @@ def _print_status(*, set_codes: list[str], image_version: str) -> None:
     )
     image_corpus = payload["image_corpus"]
     print(
-        f"[scraifall] Image corpus status: scope={_format_set_scope(image_corpus['set_scope'])}, "
+        f"[scraifall] Image corpus status: universe={_format_set_scope(image_corpus['set_scope'])}, "
         f"total_cards={image_corpus['total_cards']}, cached_normal={image_corpus['cached_cards_by_version'].get('normal', 0)}, "
         f"cached_art_crop={image_corpus['cached_cards_by_version'].get('art_crop', 0)}"
     )
     image_index = payload["image_index"]
     print(
-        f"[scraifall] Image index status: status={image_index['status']}, version={image_index['image_version']}, "
+        f"[scraifall] Image index status: status={image_index['status']}, universe={_format_set_scope(image_index['set_scope'])}, version={image_index['image_version']}, "
         f"collection={image_index['collection_name']}, model={image_index['model_name']}, "
         f"indexed_count={image_index['indexed_count']}, cached_source_images={image_index['cached_source_images']}, "
         f"updated_at={image_index['updated_at']}, reason={image_index['reason']}"
@@ -517,13 +529,13 @@ def _handle_setup_image_search(args: argparse.Namespace) -> int:
     _print_image_cache_status(set_codes)
     _print_image_index_status(image_version="art_crop", set_codes=set_codes)
     persist_default_image_sets(set_codes)
-    print(f"[scraifall] Saved default image scope: {_format_set_scope(set_codes)}")
+    print(f"[scraifall] Saved default image universe: {_format_set_scope(set_codes)}")
     print("[scraifall] Next: open `notebooks/06_evaluation.ipynb`.")
     return 0
 
 
 def _handle_config_image_scope(args: argparse.Namespace) -> int:
-    """Persist or clear the project-level default image scope."""
+    """Persist or clear the project-level default image universe."""
 
     set_codes = [] if args.clear else _parse_sets(args.sets)
     if not args.clear and not set_codes:
@@ -531,11 +543,11 @@ def _handle_config_image_scope(args: argparse.Namespace) -> int:
     persist_default_image_sets(set_codes)
     if set_codes:
         print(
-            "[scraifall] Saved default image scope: "
+            "[scraifall] Saved default image universe: "
             f"{_format_set_scope(set_codes)}"
         )
     else:
-        print("[scraifall] Cleared default image scope.")
+        print("[scraifall] Cleared default image universe.")
     return 0
 
 
@@ -705,13 +717,13 @@ def _build_parser_serve(subparsers) -> None:
 def _build_parser_config(subparsers) -> None:
     parser = subparsers.add_parser(
         "config",
-        help="Persist small project-level defaults such as the default image scope.",
+        help="Persist small project-level defaults such as the default image universe.",
     )
     config_subparsers = parser.add_subparsers(dest="config_command", required=True)
 
     image_scope_parser = config_subparsers.add_parser(
         "image-scope",
-        help="Set or clear the default image scope used by art-search workflows.",
+        help="Set or clear the default image universe used by art-search workflows.",
     )
     image_scope_parser.add_argument(
         "--sets",
@@ -720,7 +732,7 @@ def _build_parser_config(subparsers) -> None:
     image_scope_parser.add_argument(
         "--clear",
         action="store_true",
-        help="Clear the saved default image scope.",
+        help="Clear the saved default image universe.",
     )
     image_scope_parser.set_defaults(handler=_handle_config_image_scope)
 

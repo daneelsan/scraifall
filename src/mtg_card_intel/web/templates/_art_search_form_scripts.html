@@ -49,7 +49,7 @@
       }
       if (mode === 'upload') {
         const label = filename || 'your uploaded image';
-        hint.innerHTML = 'The current query uses your temporary uploaded image against the scoped cached <code>art_crop</code> index.';
+        hint.innerHTML = 'The current query uses your temporary uploaded image against the active cached <code>art_crop</code> image universe.';
         dropzoneHelp.textContent = `Using ${label} for similarity search.`;
       } else if (mode === 'reference_card') {
         hint.innerHTML = 'The current query uses cached art from the linked reference card. Typing a prompt switches back to text search.';

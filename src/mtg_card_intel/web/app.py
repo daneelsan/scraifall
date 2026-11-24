@@ -243,7 +243,7 @@ def _parse_set_codes(raw_value: str) -> list[str]:
 
 
 def _default_image_sets_input(settings=None) -> str:
-    """Render the configured default image scope as an uppercase CSV string."""
+    """Render the configured default image universe as an uppercase CSV string."""
 
     active_settings = settings or get_settings()
     return ",".join(code.upper() for code in active_settings.default_image_sets)
@@ -854,7 +854,7 @@ def _art_search_status_message(controls: ArtSearchControls, state: dict[str, Any
     if state.get("cached_source_images", 0) == 0:
         return (
             f"Art concept search is not ready for {scope_label}. "
-            "No cached art_crop images were found for this scoped local corpus. "
+            "No cached art_crop images were found in the active local image universe. "
             f"Run `{setup_command}` first."
         )
     reason = state.get("reason") or "scoped image index is not fresh"
@@ -935,10 +935,10 @@ def _art_search_results(
     if matches:
         return matches, None, state
     if controls.search_mode == "upload":
-        return [], "No visually similar card art found for the uploaded image in this scoped local image corpus.", state
+        return [], "No visually similar card art found for the uploaded image in the active local image universe.", state
     if controls.reference_card_id and not controls.query:
-        return [], "No visually similar card art found in the scoped local image corpus.", state
-    return [], "No matching card art found in the scoped local image corpus.", state
+        return [], "No visually similar card art found in the active local image universe.", state
+    return [], "No matching card art found in the active local image universe.", state
 
 
 def _app_context(request: Request) -> dict[str, Any]:

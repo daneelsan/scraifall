@@ -22,6 +22,19 @@
   <details class="inline-details">
     <summary>Why these results?</summary>
     <div class="details-body">
+      {% if controls.search_mode == "upload" %}
+      <p class="help-text">
+        These results compare your uploaded reference image against cached <code>art_crop</code>
+        embeddings from the active image universe. Similarity scores are relative ranking signals,
+        not probabilities or content labels.
+      </p>
+      <p class="help-text">
+        Current run: <strong>{{ reference_context.mode_label }}</strong> using
+        <strong>{{ reference_context.summary }}</strong> across
+        <strong>{{ reference_context.set_scope_label }}</strong>{% if reference_context.set_scope and reference_context.set_scope != '—' %}
+        ({{ reference_context.set_scope }}){% endif %}.
+      </p>
+      {% else %}
       <p class="help-text">
         This page searches a local image index built from cached card art. Match scores are
         relative similarity signals, not probabilities.
@@ -30,6 +43,7 @@
         Results are limited to the selected sets and grouped by card concept, with one
         representative printing shown per result.
       </p>
+      {% endif %}
     </div>
   </details>
 
