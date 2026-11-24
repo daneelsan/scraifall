@@ -93,6 +93,9 @@
         syncPreviewVisibility();
         return;
       }
+      if (queryInput) {
+        queryInput.value = '';
+      }
       filenameLabel.textContent = file.name;
       const reader = new FileReader();
       reader.onload = () => {

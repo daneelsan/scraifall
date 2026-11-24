@@ -493,6 +493,8 @@ The current project has three image-related pieces:
 - `build_image_index(...)` and `ensure_image_index(...)` index cached `art_crop` images into the `art_images` Chroma collection
 - `find_cards_by_image_query(...)` runs text-to-art concept search over that local image index
 - `uv run scraifall setup image-search --sets ...` is the recommended reproducible setup step outside notebooks
+- `setup image-search` also persists the selected sets as the project's default image universe for `/art-search`
+- `uv run scraifall config image-scope --sets ...` and `--clear` manage that saved default explicitly
 - the web app renders cached local images when present and falls back to placeholders otherwise
 - by default, only the `normal` and `art_crop` image variants are persisted in SQLite metadata
 
@@ -510,6 +512,10 @@ That summary is meant to answer a few operational questions immediately:
 - how many `normal` and `art_crop` images are cached locally
 - which image embedding model was used
 - whether the image index is missing, fresh, or rebuilt
+
+When a project-level default image universe is present, the web app uses it as the fallback scope
+for `/art-search`, image-corpus status panels, and setup/cache helper commands without forcing the
+main input field to enumerate every saved set code.
 
 ### Scoped image corpus
 
@@ -667,6 +673,8 @@ from a result or card detail page.
 Uploaded images remain temporary request-scoped inputs. They are embedded locally for retrieval and
 shown back as previews in the rendered page, but they are not stored in SQLite or added to the
 persistent local image corpus.
+If the local image stack cannot decode an uploaded format, the route returns a user-facing
+validation message asking for a `JPEG` or `PNG` instead of surfacing a server error.
 
 ### Important files
 
@@ -683,7 +691,7 @@ persistent local image corpus.
 - `src/mtg_card_intel/web/templates/art_search.html`
   - dedicated art concept search page
 - `src/mtg_card_intel/web/templates/_art_search_form.html`
-  - unified text-or-image art-search surface with required set scope
+  - unified text-or-image art-search surface with project-default or explicit set scope
 - `src/mtg_card_intel/web/templates/_art_search_results.html`
   - image-first art-search results partial with score badges and optional match details
 - `src/mtg_card_intel/web/templates/_art_search_form_scripts.html`

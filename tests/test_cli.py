@@ -26,6 +26,7 @@ class CliTests(unittest.TestCase):
 
         text_args = parser.parse_args(["index", "text", "--rebuild"])
         image_args = parser.parse_args(["setup", "image-search", "--sets", "LEA,DOM"])
+        config_args = parser.parse_args(["config", "image-scope", "--sets", "LEA,DOM"])
 
         self.assertEqual(text_args.command, "index")
         self.assertEqual(text_args.index_command, "text")
@@ -33,6 +34,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(image_args.command, "setup")
         self.assertEqual(image_args.setup_command, "image-search")
         self.assertEqual(image_args.sets, "LEA,DOM")
+        self.assertEqual(config_args.command, "config")
+        self.assertEqual(config_args.config_command, "image-scope")
+        self.assertEqual(config_args.sets, "LEA,DOM")
 
     def test_main_without_command_returns_zero(self):
         result = main([])
@@ -263,6 +267,7 @@ class CliTests(unittest.TestCase):
             patch("mtg_card_intel.cli.build_image_index") as rebuild_image_mock,
             patch("mtg_card_intel.cli._print_image_cache_status") as cache_status_mock,
             patch("mtg_card_intel.cli._print_image_index_status") as index_status_mock,
+            patch("mtg_card_intel.cli.persist_default_image_sets") as persist_scope_mock,
         ):
             sync_mock.return_value = SyncReport(
                 bulk_type="default_cards",
@@ -303,6 +308,7 @@ class CliTests(unittest.TestCase):
         )
         cache_status_mock.assert_called_once_with(["lea", "dom"])
         index_status_mock.assert_called_once_with(image_version="art_crop", set_codes=["lea", "dom"])
+        persist_scope_mock.assert_called_once_with(["lea", "dom"])
 
     def test_setup_image_search_can_skip_sync_and_rebuild_index(self):
         with (
@@ -312,6 +318,7 @@ class CliTests(unittest.TestCase):
             patch("mtg_card_intel.cli.build_image_index") as rebuild_image_mock,
             patch("mtg_card_intel.cli._print_image_cache_status") as cache_status_mock,
             patch("mtg_card_intel.cli._print_image_index_status") as index_status_mock,
+            patch("mtg_card_intel.cli.persist_default_image_sets") as persist_scope_mock,
         ):
             corpus_mock.return_value = {
                 "normal": ImageCacheReport(3, 3, 0, 0, "normal"),
@@ -346,6 +353,21 @@ class CliTests(unittest.TestCase):
         )
         cache_status_mock.assert_called_once_with(["lea", "dom"])
         index_status_mock.assert_called_once_with(image_version="art_crop", set_codes=["lea", "dom"])
+        persist_scope_mock.assert_called_once_with(["lea", "dom"])
+
+    def test_config_image_scope_persists_default_sets(self):
+        with patch("mtg_card_intel.cli.persist_default_image_sets") as persist_scope_mock:
+            result = main(["config", "image-scope", "--sets", "LEA,DOM"])
+
+        self.assertEqual(result, 0)
+        persist_scope_mock.assert_called_once_with(["lea", "dom"])
+
+    def test_config_image_scope_can_clear_saved_scope(self):
+        with patch("mtg_card_intel.cli.persist_default_image_sets") as persist_scope_mock:
+            result = main(["config", "image-scope", "--clear"])
+
+        self.assertEqual(result, 0)
+        persist_scope_mock.assert_called_once_with([])
 
     def test_serve_runs_uvicorn(self):
         with patch("uvicorn.run") as uvicorn_run:

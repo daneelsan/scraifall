@@ -14,16 +14,20 @@
 
     <p class="section-intro">
       Search local cached card art by visual idea or by similarity to another image. This page
-      searches only the scoped offline image corpus already cached on disk, so <strong>Sets</strong>
-      are required.
+      searches only the scoped offline image corpus already cached on disk.
+      {% if default_image_sets %}
+      It currently defaults to the saved project image universe unless you override it.
+      {% else %}
+      Add one or more <strong>Sets</strong> to define the local image universe.
+      {% endif %}
     </p>
 
     {% include "_art_search_form.html" %}
 
     <p id="art-search-help" class="help-text">
       Try prompts like <code>cat in the art</code>, <code>angel with wings</code>, or
-      <code>storm over the sea</code>. Set scope strongly affects both image coverage and retrieval
-      quality because only cached local art from those sets can appear.
+      <code>storm over the sea</code>. Your active image universe strongly affects both coverage
+      and retrieval quality because only cached local art from that universe can appear.
     </p>
   </section>
 
@@ -48,8 +52,8 @@
           <dd>{{ reference_context.summary }}</dd>
         </div>
         <div>
-          <dt>Sets</dt>
-          <dd>{{ reference_context.set_scope }}</dd>
+          <dt>Image universe</dt>
+          <dd>{{ reference_context.set_scope_label }}{% if reference_context.set_scope and reference_context.set_scope != '—' %} ({{ reference_context.set_scope }}){% endif %}</dd>
         </div>
         <div>
           <dt>Top results</dt>

@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,6 +26,7 @@ class WebAppTests(unittest.TestCase):
                 chroma_dir=base / "data" / "chroma",
                 database_path=base / "data" / "mtg.sqlite3",
                 benchmark_path=base / "data" / "benchmarks" / "example_queries.json",
+                project_settings_path=base / "data" / "scraifall_settings.json",
             )
         )
         self.settings = configure_settings.__globals__["_SETTINGS"]
@@ -227,6 +229,39 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Clear image", text)
         self.assertIn("cat in the art", text)
 
+    def test_art_search_prefills_default_image_scope(self):
+        self.settings.project_settings_path.write_text(
+            json.dumps({"default_image_sets": ["lea", "dom"]}),
+            encoding="utf-8",
+        )
+
+        response = self.client.get("/art-search")
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn('name="set_codes"', text)
+        self.assertIn('value=""', text)
+        self.assertIn("Using the saved image universe by default (2 sets)", text)
+        self.assertIn("Show saved sets", text)
+        self.assertIn("Image universe", text)
+        self.assertIn("Saved universe (2 sets)", text)
+
+    def test_art_search_reloads_saved_default_image_scope_without_restart(self):
+        response_before = self.client.get("/art-search")
+
+        self.assertEqual(response_before.status_code, 200)
+        self.assertNotIn("saved image universe by default", response_before.text)
+
+        self.settings.project_settings_path.write_text(
+            json.dumps({"default_image_sets": ["lea", "dom"]}),
+            encoding="utf-8",
+        )
+
+        response_after = self.client.get("/art-search")
+
+        self.assertEqual(response_after.status_code, 200)
+        self.assertIn("Using the saved image universe by default (2 sets)", response_after.text)
+
     def test_art_search_requires_set_scope(self):
         response = self.client.get(
             "/art-search",
@@ -234,7 +269,43 @@ class WebAppTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Art concept search requires one or more set codes", response.text)
+        self.assertIn(
+            "Art concept search requires a saved image universe or one or more set codes",
+            response.text,
+        )
+
+    def test_art_search_uses_saved_universe_when_override_is_blank(self):
+        self.settings.project_settings_path.write_text(
+            json.dumps({"default_image_sets": ["lea"]}),
+            encoding="utf-8",
+        )
+        self._mark_image_index_fresh(set_codes=["lea"], indexed_count=1)
+
+        with patch(
+            "mtg_card_intel.web.app.find_cards_by_image_query",
+            return_value=[
+                CardMatch(
+                    card=self.store.fetch_card_by_id("bolt"),
+                    score=0.61,
+                    mode="image_semantic",
+                    explanation="Image concept match with cosine-derived score 0.610 from art_crop",
+                )
+            ],
+        ) as image_query_mock:
+            response = self.client.get(
+                "/art-search",
+                params={
+                    "query": "lightning in the sky",
+                    "top_k": 5,
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        image_query_mock.assert_called_once_with(
+            query="lightning in the sky",
+            top_k=5,
+            set_codes=["lea"],
+        )
 
     def test_art_search_blocks_when_index_is_not_ready(self):
         response = self.client.get(
@@ -425,6 +496,56 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(called_kwargs["set_codes"], ["lea"])
         self.assertEqual(called_kwargs["min_score"], 0.2)
         self.assertTrue(str(called_kwargs["query_image_path"]).endswith(".jpg"))
+
+    def test_art_search_upload_clears_stale_text_query(self):
+        self._mark_image_index_fresh(set_codes=["lea"])
+
+        with patch(
+            "mtg_card_intel.web.app.find_cards_by_similar_image",
+            return_value=[],
+        ) as similar_image_mock:
+            response = self.client.post(
+                "/art-search",
+                data={
+                    "search_mode": "upload",
+                    "query": "cat in the art",
+                    "set_codes": "LEA",
+                    "top_k": "9",
+                },
+                files={
+                    "reference_image": ("reference-cat.jpg", b"fake-image-bytes", "image/jpeg")
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('id="query"', response.text)
+        self.assertIn('value=""', response.text)
+        called_kwargs = similar_image_mock.call_args.kwargs
+        self.assertEqual(called_kwargs["set_codes"], ["lea"])
+
+    def test_art_search_upload_handles_unsupported_image_format(self):
+        self._mark_image_index_fresh(set_codes=["lea"])
+
+        with patch(
+            "mtg_card_intel.web.app.find_cards_by_similar_image",
+            side_effect=ValueError(
+                "Unsupported or unreadable reference image. Received .heic and could not decode it locally. Please convert it to JPEG or PNG and try again."
+            ),
+        ):
+            response = self.client.post(
+                "/art-search",
+                data={
+                    "search_mode": "upload",
+                    "set_codes": "LEA",
+                    "top_k": "9",
+                },
+                files={
+                    "reference_image": ("reference-photo.heic", b"fake-heic-bytes", "image/heic")
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Please convert it to JPEG or PNG and try again.", response.text)
 
     def test_art_search_upload_requires_file(self):
         self._mark_image_index_fresh(set_codes=["lea"])

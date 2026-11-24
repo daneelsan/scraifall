@@ -97,7 +97,10 @@ def release_year(released_at: str | None) -> str:
 def image_cache_command(set_codes_input: str | None) -> str:
     """Build the recommended CLI command for caching the current set selection."""
 
+    settings = get_settings()
     set_codes = _parse_set_codes(set_codes_input or "")
+    if not set_codes:
+        set_codes = list(settings.default_image_sets)
     if not set_codes:
         return (
             "Add one or more set codes first, then run: "
@@ -118,7 +121,10 @@ def semantic_index_command(force: bool = False) -> str:
 def art_search_setup_command(set_codes_input: str | None) -> str:
     """Return the recommended setup command for scoped art concept search."""
 
+    settings = get_settings()
     set_codes = _parse_set_codes(set_codes_input or "")
+    if not set_codes:
+        set_codes = list(settings.default_image_sets)
     if not set_codes:
         return (
             "Add one or more set codes first, then run: "
@@ -234,6 +240,22 @@ def _parse_set_codes(raw_value: str) -> list[str]:
     """Parse a comma-delimited list of set codes from the web search form."""
 
     return [item.strip().lower() for item in raw_value.split(",") if item.strip()]
+
+
+def _default_image_sets_input(settings=None) -> str:
+    """Render the configured default image scope as an uppercase CSV string."""
+
+    active_settings = settings or get_settings()
+    return ",".join(code.upper() for code in active_settings.default_image_sets)
+
+
+def _effective_art_set_codes(controls: ArtSearchControls) -> list[str]:
+    """Return the active art-search set scope, using the saved universe as fallback."""
+
+    explicit_set_codes = _parse_set_codes(controls.set_codes_input)
+    if explicit_set_codes:
+        return explicit_set_codes
+    return list(get_settings().default_image_sets)
 
 
 def _parse_controls(request: Request) -> SearchControls:
@@ -396,6 +418,8 @@ def _parse_art_controls_from_mapping(
         reference_card_id=reference_card_id,
         has_upload=has_upload,
     )
+    if has_upload or search_mode == "upload":
+        query = ""
 
     return ArtSearchControls(
         search_mode=search_mode,
@@ -559,7 +583,7 @@ def _build_art_example_call(controls: ArtSearchControls) -> str:
 
     if controls.search_mode == "upload":
         call_parts = ['query_image_path="uploaded_reference_image"', f"top_k={controls.top_k}"]
-        set_codes = _parse_set_codes(controls.set_codes_input)
+        set_codes = _effective_art_set_codes(controls)
         if set_codes:
             call_parts.append(f"set_codes={set_codes!r}")
         if controls.image_min_score is not None:
@@ -571,7 +595,7 @@ def _build_art_example_call(controls: ArtSearchControls) -> str:
             f'card_id="{controls.reference_card_id}"',
             f"top_k={controls.top_k}",
         ]
-        set_codes = _parse_set_codes(controls.set_codes_input)
+        set_codes = _effective_art_set_codes(controls)
         if set_codes:
             call_parts.append(f"set_codes={set_codes!r}")
         if controls.image_min_score is not None:
@@ -580,7 +604,7 @@ def _build_art_example_call(controls: ArtSearchControls) -> str:
 
     query = controls.query or "cat in the art"
     call_parts = [f'query="{query}"', f"top_k={controls.top_k}"]
-    set_codes = _parse_set_codes(controls.set_codes_input)
+    set_codes = _effective_art_set_codes(controls)
     if set_codes:
         call_parts.append(f"set_codes={set_codes!r}")
     if controls.image_min_score is not None:
@@ -640,6 +664,8 @@ def _similar_art_search_url(
     """Build a deep link into scoped image-to-image search for one card."""
 
     set_codes = _parse_set_codes(set_codes_input or "")
+    if not set_codes:
+        set_codes = list(get_settings().default_image_sets)
     if not set_codes and card.set_code:
         set_codes = [card.set_code.lower()]
     params = {"reference_card_id": card.scryfall_id}
@@ -713,7 +739,9 @@ def _art_reference_context(
 ) -> dict[str, Any]:
     """Build a small context block describing how art retrieval was run."""
 
-    set_codes = _parse_set_codes(controls.set_codes_input)
+    explicit_set_codes = _parse_set_codes(controls.set_codes_input)
+    default_image_sets = list(get_settings().default_image_sets)
+    set_codes = explicit_set_codes or default_image_sets
     if controls.search_mode == "upload":
         mode_label = "Uploaded image"
         summary = uploaded_image_name or "Uploaded reference image"
@@ -723,10 +751,22 @@ def _art_reference_context(
     else:
         mode_label = "Text prompt"
         summary = controls.query or "Art concept prompt"
+
+    if explicit_set_codes:
+        scope_label = "Override"
+        scope_summary = ", ".join(code.upper() for code in explicit_set_codes)
+    elif default_image_sets:
+        scope_label = "Saved universe"
+        scope_summary = f"{len(default_image_sets)} sets"
+    else:
+        scope_label = "None"
+        scope_summary = "—"
+
     return {
         "mode_label": mode_label,
         "summary": summary,
-        "set_scope": ", ".join(code.upper() for code in set_codes) if set_codes else "—",
+        "set_scope_label": scope_label,
+        "set_scope": scope_summary,
         "top_k": controls.top_k,
         "image_min_score": (
             f"{controls.image_min_score:.2f}"
@@ -809,7 +849,7 @@ def _image_index_state(
 def _art_search_status_message(controls: ArtSearchControls, state: dict[str, Any]) -> str:
     """Build a blocking helper message for missing or stale art-search readiness."""
 
-    scope_label = ", ".join(code.upper() for code in _parse_set_codes(controls.set_codes_input))
+    scope_label = ", ".join(code.upper() for code in _effective_art_set_codes(controls))
     setup_command = art_search_setup_command(controls.set_codes_input)
     if state.get("cached_source_images", 0) == 0:
         return (
@@ -844,13 +884,13 @@ def _art_search_results(
     if not controls.query and not controls.reference_card_id and not uploaded_image_path:
         return [], None, None
 
-    set_codes = _parse_set_codes(controls.set_codes_input)
+    set_codes = _effective_art_set_codes(controls)
     if not set_codes:
         return (
             [],
             (
-                "Art concept search requires one or more set codes because the local "
-                "image corpus is intentionally scoped by set."
+                "Art concept search requires a saved image universe or one or more "
+                "set codes because the local image corpus is intentionally scoped by set."
             ),
             None,
         )
@@ -869,7 +909,7 @@ def _art_search_results(
             image_query_kwargs["min_score"] = controls.image_min_score
         try:
             matches = find_cards_by_similar_image(**image_query_kwargs)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ValueError) as exc:
             return [], str(exc), state
     elif controls.query:
         image_query_kwargs: dict[str, Any] = {
@@ -914,7 +954,10 @@ def _app_context(request: Request) -> dict[str, Any]:
     if settings.database_path.exists():
         store = SQLiteStore(settings.database_path)
         store.initialize()
-        image_cache_summary = get_image_cache_summary(settings=settings)
+        image_cache_summary = get_image_cache_summary(
+            set_codes=list(settings.default_image_sets) or None,
+            settings=settings,
+        )
         total_cards = store.get_total_card_count()
         latest_sync = store.get_latest_completed_sync(settings.default_bulk_type)
     css_path = WEB_ROOT / "static" / "app.css"
@@ -942,6 +985,8 @@ def _app_context(request: Request) -> dict[str, Any]:
         "embedding_runtime": embedding_runtime,
         "image_embedding_runtime": image_embedding_runtime,
         "image_cache_summary": image_cache_summary,
+        "default_image_sets": list(settings.default_image_sets),
+        "default_image_sets_input": _default_image_sets_input(settings),
         "default_embedding_model": DEFAULT_LOCAL_EMBEDDING_MODEL,
         "default_semantic_score_threshold": settings.semantic_score_threshold,
         "default_image_score_threshold": settings.image_score_threshold,
@@ -995,7 +1040,7 @@ def _render_art_search_page(
         or controls.reference_card_id
         or uploaded_image_path
     )
-    set_codes = _parse_set_codes(controls.set_codes_input)
+    set_codes = _effective_art_set_codes(controls)
 
     if settings.database_path.exists():
         scoped_image_cache_summary = get_image_cache_summary(

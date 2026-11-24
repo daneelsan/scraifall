@@ -6,7 +6,7 @@ import argparse
 import json
 from typing import Sequence
 
-from .config import get_settings
+from .config import get_settings, persist_default_image_sets
 from .embeddings import get_embedding_runtime_status, get_image_embedding_runtime_status
 from .index_state import read_text_index_state
 from .ingest import (
@@ -192,6 +192,7 @@ def _image_index_status_payload(store: SQLiteStore, *, image_version: str, set_c
         image_version=image_version,
         set_scope=set_codes,
     )
+    exact_run = latest_run
     source_stats = store.fetch_image_embedding_source_stats(
         image_version=image_version,
         set_codes=set_codes,
@@ -244,6 +245,7 @@ def _status_payload(*, set_codes: list[str], image_version: str) -> dict:
     latest_sync = store.get_latest_completed_sync(settings.default_bulk_type)
     payload = {
         "project_root": str(settings.project_root),
+        "default_image_sets": list(settings.default_image_sets),
         "database": {
             "path": str(settings.database_path),
             "exists": settings.database_path.exists(),
@@ -280,6 +282,10 @@ def _print_status(*, set_codes: list[str], image_version: str) -> None:
     """Print a concise overview of local database and index state."""
     payload = _status_payload(set_codes=set_codes, image_version=image_version)
     print(f"[scraifall] Project root: {payload['project_root']}")
+    print(
+        "[scraifall] Default image scope: "
+        f"{_format_set_scope(payload['default_image_sets']) if payload['default_image_sets'] else 'not set'}"
+    )
     print(
         f"[scraifall] SQLite: path={payload['database']['path']}, exists={payload['database']['exists']}, "
         f"total_cards={payload['database']['total_cards']}"
@@ -510,7 +516,26 @@ def _handle_setup_image_search(args: argparse.Namespace) -> int:
     )
     _print_image_cache_status(set_codes)
     _print_image_index_status(image_version="art_crop", set_codes=set_codes)
+    persist_default_image_sets(set_codes)
+    print(f"[scraifall] Saved default image scope: {_format_set_scope(set_codes)}")
     print("[scraifall] Next: open `notebooks/06_evaluation.ipynb`.")
+    return 0
+
+
+def _handle_config_image_scope(args: argparse.Namespace) -> int:
+    """Persist or clear the project-level default image scope."""
+
+    set_codes = [] if args.clear else _parse_sets(args.sets)
+    if not args.clear and not set_codes:
+        raise SystemExit("--sets is required unless --clear is used.")
+    persist_default_image_sets(set_codes)
+    if set_codes:
+        print(
+            "[scraifall] Saved default image scope: "
+            f"{_format_set_scope(set_codes)}"
+        )
+    else:
+        print("[scraifall] Cleared default image scope.")
     return 0
 
 
@@ -677,6 +702,29 @@ def _build_parser_serve(subparsers) -> None:
     parser.set_defaults(handler=_handle_serve)
 
 
+def _build_parser_config(subparsers) -> None:
+    parser = subparsers.add_parser(
+        "config",
+        help="Persist small project-level defaults such as the default image scope.",
+    )
+    config_subparsers = parser.add_subparsers(dest="config_command", required=True)
+
+    image_scope_parser = config_subparsers.add_parser(
+        "image-scope",
+        help="Set or clear the default image scope used by art-search workflows.",
+    )
+    image_scope_parser.add_argument(
+        "--sets",
+        help="Comma-delimited set codes such as LEA,DOM.",
+    )
+    image_scope_parser.add_argument(
+        "--clear",
+        action="store_true",
+        help="Clear the saved default image scope.",
+    )
+    image_scope_parser.set_defaults(handler=_handle_config_image_scope)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the top-level ScrAIFall parser with grouped subcommands."""
 
@@ -691,6 +739,7 @@ def build_parser() -> argparse.ArgumentParser:
     _build_parser_status(subparsers)
     _build_parser_setup(subparsers)
     _build_parser_serve(subparsers)
+    _build_parser_config(subparsers)
     return parser
 
 

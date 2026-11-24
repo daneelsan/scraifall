@@ -99,14 +99,20 @@
 
   <div class="art-search-actions-row">
     <div class="field-group set-filter-group required-field-group">
-      <span>Sets <strong class="required-pill">Required</strong></span>
+      <span>
+        {% if default_image_sets %}
+        Image universe
+        {% else %}
+        Image universe <strong class="required-pill">Required</strong>
+        {% endif %}
+      </span>
       <div class="set-filter-row">
         <input
           id="set_codes"
           name="set_codes"
           type="search"
-          required
-          placeholder="Required set scope — e.g. LEA,DOM"
+          {% if not default_image_sets %}required{% endif %}
+          placeholder="{% if default_image_sets %}Use saved universe or override — e.g. LEA,DOM{% else %}Required set scope — e.g. LEA,DOM{% endif %}"
           value="{{ controls.set_codes_input }}"
         />
         <button
@@ -126,6 +132,17 @@
           <button class="secondary-button" type="button" data-copy-art-setup-command>Copy</button>
         </div>
       </div>
+      {% if default_image_sets %}
+      <p class="help-text">
+        Using the saved image universe by default ({{ default_image_sets|length }} sets). You can override it here.
+      </p>
+      <details class="inline-details">
+        <summary>Show saved sets</summary>
+        <div class="details-body">
+          <p class="help-text"><code>{{ default_image_sets_input }}</code></p>
+        </div>
+      </details>
+      {% endif %}
     </div>
   </div>
 

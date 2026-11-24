@@ -807,7 +807,15 @@ def find_cards_by_similar_image(
     filters = {"set_codes": list(set_codes or [])} if set_codes else None
     store = SQLiteStore(settings.database_path)
     image_provider = resolve_image_provider(provider=provider, settings=settings)
-    query_embedding = image_provider.embed_images([str(image_path)])[0]
+    try:
+        query_embedding = image_provider.embed_images([str(image_path)])[0]
+    except (OSError, ValueError, RuntimeError) as exc:
+        suffix = image_path.suffix.lower() or "unknown"
+        raise ValueError(
+            "Unsupported or unreadable reference image. "
+            f"Received {suffix} and could not decode it locally. "
+            "Please convert it to JPEG or PNG and try again."
+        ) from exc
     raw = image_query_by_embedding(
         query_embedding,
         top_k=max(top_k * 10, top_k),

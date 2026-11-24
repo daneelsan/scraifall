@@ -293,6 +293,16 @@ uv run scraifall setup image-search --sets LEA,DOM
 uv run jupyter lab notebooks/06_evaluation.ipynb
 ```
 
+`setup image-search` also saves those sets as the project's default image universe. That default is
+used by `/art-search`, image-status reporting, and helper commands until it is overridden.
+
+Manage that saved scope explicitly with:
+
+```bash
+uv run scraifall config image-scope --sets LEA,DOM
+uv run scraifall config image-scope --clear
+```
+
 The setup CLI prints a compact image-corpus and image-index status summary at the end of image-related runs, including the selected scope, cached counts, image model, and latest index completion state.
 
 Then open [http://127.0.0.1:8000](http://127.0.0.1:8000).
@@ -312,10 +322,11 @@ outside that subset would otherwise show placeholders.
 `Concept search` uses the semantic Chroma index. If that index is missing or stale, the web UI
 stays read-only and shows the setup helper command instead of building the index automatically.
 
-`Art concept search` is intentionally separate from `/search` and requires `Sets` on every query.
-That route stays offline-first and read-only as well: if the scoped image corpus or image index is
-missing or stale, the page blocks retrieval and shows the exact setup command for the current scope,
-for example `uv run scraifall setup image-search --sets LEA,DOM`.
+`Art concept search` is intentionally separate from `/search`. It uses the saved project image
+universe when one exists, and otherwise asks for explicit sets. That route stays offline-first and
+read-only as well: if the scoped image corpus or image index is missing or stale, the page blocks
+retrieval and shows the exact setup command for the current scope, for example
+`uv run scraifall setup image-search --sets LEA,DOM`.
 
 The `/art-search` page now uses one primary query surface:
 
@@ -326,6 +337,9 @@ The `/art-search` page now uses one primary query surface:
 
 Uploaded images are temporary request-scoped inputs. They are embedded locally for retrieval, shown
 back in the page as a preview, and are not stored in SQLite or added to the persistent image corpus.
+For the smoothest local workflow, use `JPEG` or `PNG` files. Some formats such as `.heic` may not
+decode in the local Python image stack and will be rejected with a friendly conversion hint instead
+of crashing the server.
 
 To display real cached card images in the web UI, build a local image corpus first:
 

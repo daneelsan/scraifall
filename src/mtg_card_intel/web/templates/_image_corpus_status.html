@@ -7,6 +7,12 @@
   available to art search, while text search still uses the synced SQLite card database.
 </p>
 <dl class="meta-list compact-list">
+  {% if default_image_sets %}
+  <div>
+    <dt>Saved image universe</dt>
+    <dd>{{ default_image_sets|length }} sets</dd>
+  </div>
+  {% endif %}
   <div>
     <dt>Cards in current image corpus</dt>
     <dd>{{ image_cache_summary.total_cards }}</dd>

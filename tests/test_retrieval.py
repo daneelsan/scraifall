@@ -599,6 +599,22 @@ class RetrievalTests(unittest.TestCase):
                 provider=FakeImageProvider(),
             )
 
+    def test_find_cards_by_similar_image_reports_unsupported_format(self):
+        query_path = self.settings.images_dir / "query.heic"
+        query_path.parent.mkdir(parents=True, exist_ok=True)
+        query_path.write_bytes(b"fake-heic")
+
+        class BrokenImageProvider(FakeImageProvider):
+            def embed_images(self, paths):
+                raise OSError("cannot identify image file")
+
+        with self.assertRaisesRegex(ValueError, "Please convert it to JPEG or PNG"):
+            find_cards_by_similar_image(
+                query_path,
+                settings=self.settings,
+                provider=BrokenImageProvider(),
+            )
+
     def test_ensure_image_index_skips_when_index_is_fresh(self):
         fake_client = FakeImageClient()
         fake_provider = FakeImageProvider()

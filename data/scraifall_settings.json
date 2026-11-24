@@ -1,0 +1,24 @@
+{
+  "default_image_sets": [
+    "lea",
+    "arn",
+    "ice",
+    "mir",
+    "tmp",
+    "inv",
+    "ons",
+    "mrd",
+    "rav",
+    "tsp",
+    "lrw",
+    "zen",
+    "isd",
+    "ths",
+    "ktk",
+    "kld",
+    "dom",
+    "war",
+    "eld",
+    "neo"
+  ]
+}
