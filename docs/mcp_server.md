@@ -2,6 +2,8 @@
 
 This document explains how the local ScrAIFall MCP server works, what it exposes, and how it fits into the rest of the project.
 
+For the course-demo prompt pack built around this server, see [`mcp_demo_prompts.md`](mcp_demo_prompts.md).
+
 ## Purpose
 
 The MCP server gives Codex a small, explicit, read-only tool surface for this repository.
@@ -164,7 +166,7 @@ src/mtg_card_intel/mcp_server.py
 |
 +-- MCP registration
 |   +-- create_mcp_server()
-|   +-- FastMCP tool definitions
+|   +-- MCPServer tool definitions
 |
 +-- entrypoint
     +-- main()
@@ -271,6 +273,20 @@ Returns:
 
 This is the main image-delivery helper for “show me this card in chat”.
 
+### `get_system_status`
+
+Returns a compact read-only readiness snapshot for local Codex demos.
+
+It reports:
+
+- SQLite presence and path
+- text-index readiness
+- saved/default image-universe scope
+- image-corpus coverage for the active universe
+- image-index readiness
+- text/image embedding runtime loaded state when cheaply available
+- a small `demo_readiness` section for literal text, semantic text, art concept, and image-to-image demos
+
 ### Recommended image-first calling pattern
 
 For image-heavy requests, a good Codex pattern is:
@@ -307,24 +323,28 @@ Codex renders the returned local image paths in the reply
 ## Demo transparency and exact query reporting
 
 For a software-course demo, it is often useful to show not just the result, but also the exact
-tool invocation and backend retrieval call that produced it.
+tool invocation and backend retrieval call that produced it. In the demo-ready ScrAIFall flow,
+that provenance should be shown by default rather than only on request.
 
 The recommended transparency ladder is:
 
 1. show the user-facing result
 2. show the exact MCP tool call
-3. optionally show the corresponding backend Python retrieval call
-4. when semantic normalization was involved, show the original query and normalized query
+3. show the corresponding backend Python retrieval call
+4. show the retrieval basis
+5. when semantic normalization was involved, show the original query and normalized query
+6. when image scope matters, show the active image universe / set scope
 
 ### Recommended provenance block
 
-For demo-oriented answers, a compact block like this works well:
+For demo-oriented answers, a compact block like this is the default presentation:
 
 ```text
 How this result was produced
 - MCP tool: search_art(query="cats in the art", set_codes=["lea","dom"], top_k=6, image_min_score=0.2)
 - Backend call: find_cards_by_image_query(query="cats in the art", set_codes=["lea", "dom"], top_k=6, min_score=0.2)
 - Retrieval basis: local cached image corpus + local image index
+- Image universe: LEA,DOM
 ```
 
 When semantic normalization is relevant, extend it with:
@@ -339,6 +359,18 @@ This makes the project easier to explain academically because it separates:
 - what Codex called
 - what ScrAIFall executed
 - what local data/indexes the result depended on
+
+## Recommended live demo flow
+
+For a stable Codex-first demo, use the MCP server in this order:
+
+1. call `get_system_status`
+2. run one literal text example with `search_cards`
+3. run one semantic text example with `search_cards(semantic=...)`
+4. run one semantic image example with `search_art`
+5. optionally run one image-to-image example with `find_similar_art_from_path`
+
+This keeps the live demo predictable and makes the current local state visible before retrieval.
 
 ## Request flow examples
 

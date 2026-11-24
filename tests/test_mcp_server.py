@@ -11,6 +11,7 @@ from mtg_card_intel.config import Settings, configure_settings
 from mtg_card_intel.mcp_server import (
     find_similar_art_from_path_tool,
     get_card_image_tool,
+    get_system_status_tool,
     search_art_tool,
     search_cards_tool,
 )
@@ -117,6 +118,38 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(payload["status"], "blocked")
         self.assertIn("Semantic search is not ready", payload["message"])
 
+    def test_search_cards_semantic_includes_provenance_and_normalization(self):
+        with (
+            patch("mtg_card_intel.mcp_server._text_index_readiness") as readiness_mock,
+            patch("mtg_card_intel.mcp_server.find_cards_impl") as search_mock,
+        ):
+            readiness_mock.return_value = {"status": "ready", "message": None}
+            search_mock.return_value = [
+                CardMatch(
+                    card=self.store.fetch_card_by_id("alpha-card"),
+                    score=0.81,
+                    mode="semantic",
+                    explanation="demo",
+                )
+            ]
+
+            payload = search_cards_tool(
+                semantic="board wipe",
+                normalize_mtg_lingo=True,
+                top_k=5,
+                settings=self.settings,
+            )
+
+        self.assertEqual(payload["status"], "ready")
+        self.assertEqual(payload["query_info"]["mcp_tool_name"], "search_cards")
+        self.assertIn("search_cards(", payload["query_info"]["mcp_tool_call"])
+        self.assertIn("find_cards(", payload["query_info"]["backend_python_call"])
+        self.assertEqual(payload["query_info"]["original_query"], "board wipe")
+        self.assertEqual(payload["query_info"]["normalized_query"], "board wipe")
+        self.assertEqual(payload["query_info"]["detected_concepts"], ["mass_removal"])
+        self.assertIn("concepts:", payload["query_info"]["effective_query"])
+        self.assertEqual(payload["query_info"]["effective_set_codes"], [])
+
     def test_search_art_uses_saved_default_image_universe(self):
         with (
             patch("mtg_card_intel.mcp_server._image_index_readiness") as readiness_mock,
@@ -136,6 +169,10 @@ class McpServerTests(unittest.TestCase):
 
         self.assertEqual(payload["status"], "ready")
         self.assertEqual(payload["universe_info"]["source"], "saved_default")
+        self.assertEqual(payload["universe_info"]["effective_set_codes"], ["lea", "dom"])
+        self.assertIn("search_art(", payload["query_info"]["mcp_tool_call"])
+        self.assertIn("find_cards_by_image_query(", payload["query_info"]["backend_python_call"])
+        self.assertEqual(payload["query_info"]["effective_set_codes"], ["lea", "dom"])
         search_mock.assert_called_once_with(
             query="wizard art",
             set_codes=["lea", "dom"],
@@ -143,6 +180,69 @@ class McpServerTests(unittest.TestCase):
             min_score=None,
             settings=self.settings,
         )
+
+    def test_get_system_status_reports_missing_sqlite_without_creating_it(self):
+        isolated_base = Path(self.tempdir.name) / "isolated"
+        isolated_settings = configure_settings(
+            Settings(
+                data_dir=isolated_base / "data",
+                raw_dir=isolated_base / "data" / "raw",
+                images_dir=isolated_base / "data" / "images",
+                chroma_dir=isolated_base / "data" / "chroma",
+                database_path=isolated_base / "data" / "mtg.sqlite3",
+                benchmark_path=isolated_base / "data" / "benchmarks" / "example_queries.json",
+                project_settings_path=isolated_base / "data" / "scraifall_settings.json",
+                default_image_sets=(),
+            )
+        )
+
+        payload = get_system_status_tool(settings=isolated_settings)
+
+        self.assertEqual(payload["status"], "blocked")
+        self.assertFalse(payload["database"]["exists"])
+        self.assertFalse(isolated_settings.database_path.exists())
+        self.assertFalse(payload["demo_readiness"]["literal_text_search"]["ready"])
+
+    def test_get_system_status_returns_demo_ready_shape(self):
+        with (
+            patch("mtg_card_intel.mcp_server._cli_text_index_status_payload") as text_mock,
+            patch("mtg_card_intel.mcp_server._cli_image_cache_status_payload") as corpus_mock,
+            patch("mtg_card_intel.mcp_server._cli_image_index_status_payload") as image_mock,
+        ):
+            text_mock.return_value = {
+                "status": "fresh",
+                "reason": None,
+                "collection_name": "cards_text",
+                "provider": "local",
+                "indexed_count": 1,
+                "updated_at": "2026-11-24T01:00:00+00:00",
+            }
+            corpus_mock.return_value = {
+                "set_scope": ["lea", "dom"],
+                "total_cards": 1,
+                "cached_cards_by_version": {"normal": 1, "art_crop": 1},
+                "latest_run": None,
+            }
+            image_mock.return_value = {
+                "status": "fresh",
+                "reason": None,
+                "collection_name": "art_images",
+                "provider": "local_image",
+                "model_name": "openai/clip-vit-base-patch32",
+                "image_version": "art_crop",
+                "indexed_count": 1,
+                "cached_source_images": 1,
+                "updated_at": "2026-11-24T01:00:00+00:00",
+                "set_scope": ["lea", "dom"],
+            }
+
+            payload = get_system_status_tool(settings=self.settings)
+
+        self.assertEqual(payload["status"], "ready")
+        self.assertEqual(payload["image_universe"]["source"], "saved_default")
+        self.assertEqual(payload["image_universe"]["effective_set_codes"], ["lea", "dom"])
+        self.assertTrue(payload["demo_readiness"]["semantic_text_search"]["ready"])
+        self.assertTrue(payload["demo_readiness"]["art_concept_search"]["ready"])
 
     def test_find_similar_art_from_path_returns_friendly_format_message(self):
         query_path = Path(self.tempdir.name) / "reference.heic"

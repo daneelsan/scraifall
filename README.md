@@ -327,6 +327,8 @@ Useful routes right now:
 ## Codex MCP server
 
 For the dedicated MCP-server walkthrough, see [`docs/mcp_server.md`](docs/mcp_server.md).
+For a ready-to-run course-demo script and prompt set, see
+[`docs/mcp_demo_prompts.md`](docs/mcp_demo_prompts.md).
 
 ScrAIFall also exposes a local, read-only MCP server for Codex on the same machine.
 This server is intentionally retrieval-only: it can search cards, fetch local cached image paths,
@@ -347,6 +349,8 @@ images, or rebuild indexes on demand.
   - finds similar art from a local reference image path
 - `get_card_image`
   - returns absolute local cached image paths for `normal` or `art_crop`
+- `get_system_status`
+  - returns a compact read-only readiness snapshot for local MCP demos
 
 ### Run it locally
 
@@ -365,6 +369,23 @@ cwd = "/absolute/path/to/scraifall"
 
 The MCP tools return absolute local image paths from the existing cache. On the same machine,
 Codex can then embed those returned paths directly into chat replies as local images.
+
+### Recommended live demo flow
+
+1. Call `get_system_status` and confirm the local corpus and indexes are ready.
+2. Run one literal text example through `search_cards`.
+3. Run one semantic text example through `search_cards(semantic=...)`.
+4. Run one semantic image example through `search_art`.
+5. Optionally run one image-to-image example through `find_similar_art_from_path`.
+
+For the course-demo flow, show provenance by default in MCP answers:
+
+- exact MCP tool call
+- exact backend Python call
+- retrieval basis
+- original query
+- normalized query when semantic lingo normalization applies
+- effective set scope / image universe when relevant
 
 ### Readiness and image behavior
 

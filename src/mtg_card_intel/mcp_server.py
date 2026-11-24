@@ -5,8 +5,17 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .cli import (
+    _image_cache_status_payload as _cli_image_cache_status_payload,
+    _image_index_status_payload as _cli_image_index_status_payload,
+    _text_index_status_payload as _cli_text_index_status_payload,
+)
 from .config import Settings, get_settings
-from .embeddings import resolve_cached_image_path
+from .embeddings import (
+    get_embedding_runtime_status,
+    get_image_embedding_runtime_status,
+    resolve_cached_image_path,
+)
 from .index_state import read_text_index_state
 from .lingo import normalize_mtg_query
 from .retrieval import (
@@ -58,6 +67,69 @@ def _coerce_variant(variant: str | None) -> str | None:
     if normalized not in SUPPORTED_IMAGE_VARIANTS:
         raise ValueError("Unsupported image variant. Use 'normal' or 'art_crop'.")
     return normalized
+
+
+def _format_set_scope(set_codes: list[str]) -> str:
+    """Render a small human-facing scope label."""
+
+    if not set_codes:
+        return "all cards"
+    return ",".join(code.upper() for code in set_codes)
+
+
+def _render_call(function_name: str, **kwargs: Any) -> str:
+    """Render one reproducible call string for provenance output."""
+
+    parts = [f"{key}={value!r}" for key, value in kwargs.items()]
+    return f"{function_name}({', '.join(parts)})"
+
+
+def _text_retrieval_basis(mode: str) -> str:
+    """Return a concise description of the text retrieval basis."""
+
+    if mode == "name":
+        return "local SQLite text/name retrieval over all synced cards"
+    if mode == "oracle":
+        return "local SQLite lexical Oracle-text retrieval over all synced cards"
+    return "local semantic text retrieval over indexed composite card text"
+
+
+def _image_retrieval_basis(mode: str) -> str:
+    """Return a concise description of the image retrieval basis."""
+
+    if mode == "art_concept":
+        return "local cached art_crop image corpus with local text-to-image embeddings"
+    return "local cached art_crop image corpus with local image-to-image embeddings"
+
+
+def _with_provenance(
+    query_info: dict[str, Any],
+    *,
+    mcp_tool_name: str,
+    mcp_tool_call: str,
+    backend_python_call: str,
+    retrieval_basis: str,
+    original_query: str | None = None,
+    normalized_query: str | None = None,
+    effective_query: str | None = None,
+    effective_set_codes: list[str] | None = None,
+) -> dict[str, Any]:
+    """Attach a standard provenance block to query info."""
+
+    enriched = dict(query_info)
+    enriched.update(
+        {
+            "mcp_tool_name": mcp_tool_name,
+            "mcp_tool_call": mcp_tool_call,
+            "backend_python_call": backend_python_call,
+            "retrieval_basis": retrieval_basis,
+            "original_query": original_query,
+            "normalized_query": normalized_query,
+            "effective_query": effective_query,
+            "effective_set_codes": list(effective_set_codes or []),
+        }
+    )
+    return enriched
 
 
 def _database_blocked_payload(settings: Settings) -> dict[str, Any]:
@@ -287,6 +359,9 @@ def _resolve_image_universe(
         return explicit_set_codes, {
             "source": "explicit",
             "set_codes": explicit_set_codes,
+            "effective_set_codes": explicit_set_codes,
+            "scope_label": _format_set_scope(explicit_set_codes),
+            "uses_saved_default": False,
             "saved_default_set_codes": list(settings.default_image_sets),
         }
     default_set_codes = list(settings.default_image_sets)
@@ -294,12 +369,162 @@ def _resolve_image_universe(
         return default_set_codes, {
             "source": "saved_default",
             "set_codes": default_set_codes,
+            "effective_set_codes": default_set_codes,
+            "scope_label": _format_set_scope(default_set_codes),
+            "uses_saved_default": True,
             "saved_default_set_codes": default_set_codes,
         }
     return [], {
         "source": "none",
         "set_codes": [],
+        "effective_set_codes": [],
+        "scope_label": "not configured",
+        "uses_saved_default": False,
         "saved_default_set_codes": [],
+    }
+
+
+def _database_missing_status_payload(settings: Settings) -> dict[str, Any]:
+    """Return a non-mutating status payload when SQLite is absent."""
+
+    universe_set_codes, universe_info = _resolve_image_universe(None, settings=settings)
+    text_runtime = get_embedding_runtime_status()
+    image_runtime = get_image_embedding_runtime_status(settings=settings)
+    return {
+        "status": "blocked",
+        "message": "The local SQLite corpus is missing. Run `uv run scraifall sync` first.",
+        "database": {
+            "path": str(settings.database_path),
+            "exists": False,
+            "total_cards": 0,
+        },
+        "latest_sync": None,
+        "image_universe": universe_info,
+        "text_index": {
+            "status": "missing",
+            "reason": "local SQLite corpus is missing",
+            "collection_name": settings.text_collection_name,
+            "provider": text_runtime["provider"],
+            "indexed_count": 0,
+            "updated_at": None,
+        },
+        "text_embedding_runtime": text_runtime,
+        "image_corpus": {
+            "set_scope": universe_set_codes,
+            "total_cards": 0,
+            "cached_cards_by_version": {"normal": 0, "art_crop": 0},
+            "latest_run": None,
+        },
+        "image_index": {
+            "status": "missing",
+            "reason": "local SQLite corpus is missing",
+            "collection_name": settings.art_collection_name,
+            "provider": image_runtime["provider"],
+            "model_name": image_runtime["model_name"],
+            "image_version": "art_crop",
+            "indexed_count": 0,
+            "cached_source_images": 0,
+            "updated_at": None,
+            "set_scope": universe_set_codes,
+        },
+        "image_embedding_runtime": image_runtime,
+        "demo_readiness": {
+            "literal_text_search": {"ready": False, "reason": "local SQLite corpus is missing"},
+            "semantic_text_search": {"ready": False, "reason": "text index cannot exist before sync"},
+            "art_concept_search": {"ready": False, "reason": "image corpus and image index are unavailable"},
+            "image_to_image_search": {"ready": False, "reason": "image corpus and image index are unavailable"},
+        },
+    }
+
+
+def get_system_status_tool(
+    *,
+    set_codes: str | list[str] | tuple[str, ...] | None = None,
+    image_version: str = "art_crop",
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Return a compact read-only view of local demo readiness."""
+
+    settings = settings or get_settings()
+    if not settings.database_path.exists():
+        return _database_missing_status_payload(settings)
+
+    store = SQLiteStore(settings.database_path)
+    effective_set_codes, universe_info = _resolve_image_universe(set_codes, settings=settings)
+    latest_sync = store.get_latest_completed_sync(settings.default_bulk_type)
+    text_index = _cli_text_index_status_payload(store)
+    image_corpus = _cli_image_cache_status_payload(store, set_codes=effective_set_codes)
+    image_index = _cli_image_index_status_payload(
+        store,
+        image_version=image_version,
+        set_codes=effective_set_codes,
+    )
+    text_ready = text_index.get("status") == "fresh" and not text_index.get("reason")
+    image_universe_ready = bool(effective_set_codes)
+    image_corpus_ready = int(image_corpus["cached_cards_by_version"].get(image_version, 0) or 0) > 0
+    image_index_ready = image_index.get("status") == "fresh" and not image_index.get("reason")
+    demo_readiness = {
+        "literal_text_search": {"ready": True, "reason": None},
+        "semantic_text_search": {
+            "ready": text_ready,
+            "reason": None if text_ready else (text_index.get("reason") or "text index is not ready"),
+        },
+        "art_concept_search": {
+            "ready": image_universe_ready and image_corpus_ready and image_index_ready,
+            "reason": None
+            if image_universe_ready and image_corpus_ready and image_index_ready
+            else (
+                "saved default image universe is not configured"
+                if not image_universe_ready
+                else image_index.get("reason")
+                or "cached art corpus is missing for the active image universe"
+            ),
+        },
+        "image_to_image_search": {
+            "ready": image_universe_ready and image_corpus_ready and image_index_ready,
+            "reason": None
+            if image_universe_ready and image_corpus_ready and image_index_ready
+            else (
+                "saved default image universe is not configured"
+                if not image_universe_ready
+                else image_index.get("reason")
+                or "cached art corpus is missing for the active image universe"
+            ),
+        },
+    }
+    overall_status = "ready"
+    if not all(item["ready"] for item in demo_readiness.values()):
+        overall_status = "partial"
+
+    return {
+        "status": overall_status,
+        "message": (
+            "Local ScrAIFall demo status is ready."
+            if overall_status == "ready"
+            else "Local ScrAIFall demo status is partially ready; check the readiness fields below."
+        ),
+        "database": {
+            "path": str(settings.database_path),
+            "exists": True,
+            "total_cards": store.get_total_card_count(),
+        },
+        "latest_sync": None
+        if latest_sync is None
+        else {
+            "id": int(latest_sync["id"]),
+            "bulk_type": latest_sync["bulk_type"],
+            "updated_at": latest_sync["updated_at"],
+            "ended_at": latest_sync["ended_at"],
+            "row_count": int(latest_sync["row_count"] or 0),
+            "status": latest_sync["status"],
+        },
+        "image_universe": universe_info,
+        "text_index": text_index,
+        "text_embedding_runtime": get_embedding_runtime_status(),
+        "image_corpus": image_corpus,
+        "image_index": image_index,
+        "image_embedding_runtime": get_image_embedding_runtime_status(settings=settings),
+        "demo_readiness": demo_readiness,
     }
 
 
@@ -381,11 +606,44 @@ def search_cards_tool(
     """Search cards by exactly one query mode plus optional set and image filters."""
 
     settings = settings or get_settings()
+    normalized_set_codes = _coerce_set_codes(set_codes)
     if not settings.database_path.exists():
         blocked = _database_blocked_payload(settings)
         return _blocked_search_response(
-            query_info={"mode": None},
-            universe_info={"source": "all_cards", "set_codes": _coerce_set_codes(set_codes)},
+            query_info=_with_provenance(
+                {"mode": None},
+                mcp_tool_name="search_cards",
+                mcp_tool_call=_render_call(
+                    "search_cards",
+                    name=name,
+                    oracle=oracle,
+                    semantic=semantic,
+                    set_codes=normalized_set_codes,
+                    top_k=_coerce_top_k(top_k, default=10),
+                    semantic_min_score=semantic_min_score,
+                    normalize_mtg_lingo=bool(normalize_mtg_lingo),
+                    has_image_only=bool(has_image_only),
+                ),
+                backend_python_call=_render_call(
+                    "find_cards",
+                    name=name,
+                    oracle=oracle,
+                    semantic=semantic,
+                    set_codes=normalized_set_codes or None,
+                    top_k=_coerce_top_k(top_k, default=10),
+                    min_score=semantic_min_score,
+                    has_image=True if has_image_only else None,
+                    normalize_mtg_lingo=bool(normalize_mtg_lingo),
+                ),
+                retrieval_basis="local ScrAIFall retrieval is blocked because SQLite is missing",
+                effective_set_codes=normalized_set_codes,
+            ),
+            universe_info={
+                "source": "all_cards",
+                "set_codes": normalized_set_codes,
+                "effective_set_codes": normalized_set_codes,
+                "scope_label": _format_set_scope(normalized_set_codes),
+            },
             message=blocked["message"],
         )
 
@@ -404,10 +662,40 @@ def search_cards_tool(
         "normalize_mtg_lingo": bool(normalize_mtg_lingo),
     }
     universe_info = {
-        "source": "explicit" if _coerce_set_codes(set_codes) else "all_cards",
-        "set_codes": _coerce_set_codes(set_codes),
+        "source": "explicit" if normalized_set_codes else "all_cards",
+        "set_codes": normalized_set_codes,
+        "effective_set_codes": normalized_set_codes,
+        "scope_label": _format_set_scope(normalized_set_codes),
     }
     if len(active_query_modes) != 1:
+        query_info = _with_provenance(
+            query_info,
+            mcp_tool_name="search_cards",
+            mcp_tool_call=_render_call(
+                "search_cards",
+                name=name,
+                oracle=oracle,
+                semantic=semantic,
+                set_codes=normalized_set_codes,
+                top_k=query_info["top_k"],
+                semantic_min_score=semantic_min_score,
+                normalize_mtg_lingo=bool(normalize_mtg_lingo),
+                has_image_only=bool(has_image_only),
+            ),
+            backend_python_call=_render_call(
+                "find_cards",
+                name=name,
+                oracle=oracle,
+                semantic=semantic,
+                set_codes=normalized_set_codes or None,
+                top_k=query_info["top_k"],
+                min_score=semantic_min_score,
+                has_image=True if has_image_only else None,
+                normalize_mtg_lingo=bool(normalize_mtg_lingo),
+            ),
+            retrieval_basis="ambiguous primary query mode prevented retrieval",
+            effective_set_codes=normalized_set_codes,
+        )
         return _blocked_search_response(
             query_info=query_info,
             universe_info=universe_info,
@@ -417,6 +705,36 @@ def search_cards_tool(
     if active_query_modes[0] == "semantic":
         readiness = _text_index_readiness(settings)
         if readiness["status"] != "ready":
+            query_info = _with_provenance(
+                query_info,
+                mcp_tool_name="search_cards",
+                mcp_tool_call=_render_call(
+                    "search_cards",
+                    name=name,
+                    oracle=oracle,
+                    semantic=semantic,
+                    set_codes=normalized_set_codes,
+                    top_k=query_info["top_k"],
+                    semantic_min_score=semantic_min_score,
+                    normalize_mtg_lingo=bool(normalize_mtg_lingo),
+                    has_image_only=bool(has_image_only),
+                ),
+                backend_python_call=_render_call(
+                    "find_cards",
+                    name=name,
+                    oracle=oracle,
+                    semantic=semantic,
+                    set_codes=normalized_set_codes or None,
+                    top_k=query_info["top_k"],
+                    min_score=semantic_min_score,
+                    has_image=True if has_image_only else None,
+                    normalize_mtg_lingo=bool(normalize_mtg_lingo),
+                ),
+                retrieval_basis=_text_retrieval_basis("semantic"),
+                original_query=semantic,
+                effective_query=semantic,
+                effective_set_codes=normalized_set_codes,
+            )
             return _blocked_search_response(
                 query_info=query_info,
                 universe_info=universe_info,
@@ -431,12 +749,50 @@ def search_cards_tool(
         else:
             query_info["semantic_query"] = semantic
 
+    primary_mode = active_query_modes[0]
+    primary_query = {
+        "name": name,
+        "oracle": oracle,
+        "semantic": semantic,
+    }[primary_mode]
+    query_info = _with_provenance(
+        query_info,
+        mcp_tool_name="search_cards",
+        mcp_tool_call=_render_call(
+            "search_cards",
+            name=name,
+            oracle=oracle,
+            semantic=semantic,
+            set_codes=normalized_set_codes,
+            top_k=query_info["top_k"],
+            semantic_min_score=semantic_min_score,
+            normalize_mtg_lingo=bool(normalize_mtg_lingo),
+            has_image_only=bool(has_image_only),
+        ),
+        backend_python_call=_render_call(
+            "find_cards",
+            name=name.strip() if isinstance(name, str) and name.strip() else None,
+            oracle=oracle.strip() if isinstance(oracle, str) and oracle.strip() else None,
+            semantic=semantic.strip() if isinstance(semantic, str) and semantic.strip() else None,
+            set_codes=normalized_set_codes or None,
+            top_k=query_info["top_k"],
+            min_score=semantic_min_score,
+            has_image=True if has_image_only else None,
+            normalize_mtg_lingo=bool(normalize_mtg_lingo),
+        ),
+        retrieval_basis=_text_retrieval_basis(primary_mode),
+        original_query=primary_query,
+        normalized_query=query_info.get("normalized_query"),
+        effective_query=query_info.get("semantic_query") or primary_query,
+        effective_set_codes=normalized_set_codes,
+    )
+
     store = _open_store(settings)
     matches = find_cards_impl(
         name=name.strip() if isinstance(name, str) and name.strip() else None,
         oracle=oracle.strip() if isinstance(oracle, str) and oracle.strip() else None,
         semantic=semantic.strip() if isinstance(semantic, str) and semantic.strip() else None,
-        set_codes=_coerce_set_codes(set_codes) or None,
+        set_codes=normalized_set_codes or None,
         top_k=query_info["top_k"],
         min_score=semantic_min_score,
         has_image=True if has_image_only else None,
@@ -507,6 +863,28 @@ def search_art_tool(
         "top_k": _coerce_top_k(top_k, default=20),
         "image_min_score": image_min_score,
     }
+    query_info = _with_provenance(
+        query_info,
+        mcp_tool_name="search_art",
+        mcp_tool_call=_render_call(
+            "search_art",
+            query=query,
+            set_codes=effective_set_codes,
+            top_k=query_info["top_k"],
+            image_min_score=image_min_score,
+        ),
+        backend_python_call=_render_call(
+            "find_cards_by_image_query",
+            query=query,
+            set_codes=effective_set_codes,
+            top_k=query_info["top_k"],
+            min_score=image_min_score,
+        ),
+        retrieval_basis=_image_retrieval_basis("art_concept"),
+        original_query=query,
+        effective_query=query,
+        effective_set_codes=effective_set_codes,
+    )
     if not query.strip():
         return _blocked_search_response(
             query_info=query_info,
@@ -564,6 +942,27 @@ def find_similar_art_from_card_tool(
         "top_k": _coerce_top_k(top_k, default=20),
         "image_min_score": image_min_score,
     }
+    query_info = _with_provenance(
+        query_info,
+        mcp_tool_name="find_similar_art_from_card",
+        mcp_tool_call=_render_call(
+            "find_similar_art_from_card",
+            card_id=card_id,
+            set_codes=effective_set_codes,
+            top_k=query_info["top_k"],
+            image_min_score=image_min_score,
+        ),
+        backend_python_call=_render_call(
+            "find_similar_card_art",
+            card_id=card_id,
+            set_codes=effective_set_codes,
+            top_k=query_info["top_k"],
+            min_score=image_min_score,
+        ),
+        retrieval_basis=_image_retrieval_basis("similar_art_from_card"),
+        effective_query=card_id,
+        effective_set_codes=effective_set_codes,
+    )
     readiness = _image_index_readiness(
         set_codes=effective_set_codes,
         settings=settings,
@@ -623,6 +1022,28 @@ def find_similar_art_from_path_tool(
         "top_k": _coerce_top_k(top_k, default=20),
         "image_min_score": image_min_score,
     }
+    query_info = _with_provenance(
+        query_info,
+        mcp_tool_name="find_similar_art_from_path",
+        mcp_tool_call=_render_call(
+            "find_similar_art_from_path",
+            local_image_path=str(local_image_path),
+            set_codes=effective_set_codes,
+            top_k=query_info["top_k"],
+            image_min_score=image_min_score,
+        ),
+        backend_python_call=_render_call(
+            "find_cards_by_similar_image",
+            query_image_path=str(local_image_path),
+            set_codes=effective_set_codes,
+            top_k=query_info["top_k"],
+            min_score=image_min_score,
+        ),
+        retrieval_basis=_image_retrieval_basis("similar_art_from_path"),
+        original_query=str(local_image_path),
+        effective_query=str(local_image_path),
+        effective_set_codes=effective_set_codes,
+    )
     readiness = _image_index_readiness(
         set_codes=effective_set_codes,
         settings=settings,
@@ -873,6 +1294,15 @@ def create_mcp_server():
         """Return cached absolute local Magic: The Gathering card-image paths for one card."""
 
         return get_card_image_tool(card_id=card_id, variant=variant)
+
+    @server.tool()
+    def get_system_status(
+        set_codes: list[str] | None = None,
+        image_version: str = "art_crop",
+    ) -> dict[str, Any]:
+        """Return a compact read-only ScrAIFall readiness snapshot for local demos."""
+
+        return get_system_status_tool(set_codes=set_codes, image_version=image_version)
 
     return server
 

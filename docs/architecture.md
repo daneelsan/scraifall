@@ -716,6 +716,8 @@ read-only MCP server for Codex running on the same machine.
   - wraps `find_cards_by_similar_image(...)`
 - `get_card_image`
   - returns cached local image paths for `normal` and `art_crop`
+- `get_system_status`
+  - returns a compact read-only readiness snapshot for Codex demos
 
 ### Image delivery design
 
@@ -737,6 +739,14 @@ absolute on-disk path, and the assistant can embed that path into a reply on the
 - art MCP search also blocks if the scoped image index is missing or stale
 - unsupported local reference formats such as `.heic` return a friendly conversion message rather
   than attempting to decode or fetch remotely
+
+For the demo-oriented MCP flow, the intended order is:
+
+1. `get_system_status`
+2. literal text example
+3. semantic text example
+4. semantic image example
+5. optional image-to-image example
 
 ### Important files
 
