@@ -13,6 +13,7 @@ dependencies = [
   "fastapi>=0.115.0",
   "pillow>=10.0.0",
   "jinja2>=3.1.0",
+  "mcp>=1.0.0",
   "sentence-transformers>=3.0.0",
   "transformers>=5.20.0",
   "uvicorn>=0.30.0",
@@ -20,6 +21,7 @@ dependencies = [
 
 [project.scripts]
 scraifall = "mtg_card_intel.cli:main"
+scraifall-mcp = "mtg_card_intel.mcp_server:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

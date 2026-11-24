@@ -680,6 +680,64 @@ persistent local image corpus.
 If the local image stack cannot decode an uploaded format, the route returns a user-facing
 validation message asking for a `JPEG` or `PNG` instead of surfacing a server error.
 
+## 15. Local MCP interface for Codex
+
+For the implementation-focused walkthrough of the MCP layer itself, see
+[`docs/mcp_server.md`](mcp_server.md).
+
+In addition to notebooks, CLI commands, and the FastAPI web UI, the project now exposes a local
+read-only MCP server for Codex running on the same machine.
+
+### Why add MCP here
+
+- it gives Codex a first-class tool surface instead of forcing repository inspection for every MTG lookup
+- it reuses the same retrieval layer as notebooks and the web app
+- it can return absolute local cached image paths, which are useful for local in-chat rendering
+- it keeps the demo offline-first because image answers come from the existing local cache only
+
+### Current transport and scope
+
+- transport: local `stdio`
+- entrypoint: `uv run scraifall-mcp`
+- behavior: read-only
+- out of scope for v1: sync, cache, rebuild, remote HTTP transport, and ChatGPT packaging
+
+### MCP tool surface
+
+- `search_cards`
+  - wraps `find_cards(...)`
+- `get_card`
+  - fetches one card and reports cached image availability
+- `search_art`
+  - wraps text → image retrieval with `find_cards_by_image_query(...)`
+- `find_similar_art_from_card`
+  - wraps `find_similar_card_art(...)`
+- `find_similar_art_from_path`
+  - wraps `find_cards_by_similar_image(...)`
+- `get_card_image`
+  - returns cached local image paths for `normal` and `art_crop`
+
+### Image delivery design
+
+The MCP server does not return raw image bytes.
+
+Instead it returns:
+
+- structured card metadata
+- cached image availability by variant
+- one preferred absolute local image path
+
+That keeps the server lightweight and matches the current local Codex workflow: a tool returns an
+absolute on-disk path, and the assistant can embed that path into a reply on the same machine.
+
+### Readiness behavior
+
+- semantic MCP search blocks if the text index is missing or stale
+- art MCP search blocks if the saved or explicit image universe has no cached `art_crop` corpus
+- art MCP search also blocks if the scoped image index is missing or stale
+- unsupported local reference formats such as `.heic` return a friendly conversion message rather
+  than attempting to decode or fetch remotely
+
 ### Important files
 
 - `src/mtg_card_intel/web/app.py`
@@ -705,7 +763,7 @@ validation message asking for a `JPEG` or `PNG` instead of surfacing a server er
 
 ---
 
-## 15. How the landing page differs from the search page
+## 16. How the landing page differs from the search page
 
 This is an intentional split.
 
@@ -729,7 +787,7 @@ This split makes the web app easier to evolve.
 
 ---
 
-## 16. Card detail page flow
+## 17. Card detail page flow
 
 The detail route works like this:
 
@@ -746,7 +804,7 @@ This is deliberately simple and useful as a first vertical slice.
 
 ---
 
-## 17. Testing strategy
+## 18. Testing strategy
 
 The test suite lives in `tests/`.
 
@@ -780,7 +838,7 @@ This keeps test runs fast and deterministic.
 
 ---
 
-## 18. What happens when you run typical commands
+## 19. What happens when you run typical commands
 
 ### `sync_bulk_data(verbose=True)`
 
@@ -816,7 +874,7 @@ flowchart TD
 
 ---
 
-## 19. Current limitations
+## 20. Current limitations
 
 These are important for understanding the current state honestly.
 
@@ -843,7 +901,7 @@ plus a dedicated `/art-search` page for scoped art concept retrieval.
 
 ---
 
-## 20. Recommended way to read the code
+## 21. Recommended way to read the code
 
 For a deep code-reading pass, this order works well:
 
@@ -862,7 +920,7 @@ That order goes from foundational concepts to user-facing behavior.
 
 ---
 
-## 21. Suggested next milestones
+## 22. Suggested next milestones
 
 ### Near-term web milestones
 
@@ -880,6 +938,6 @@ That order goes from foundational concepts to user-facing behavior.
 
 ---
 
-## 22. Summary in one paragraph
+## 23. Summary in one paragraph
 
 ScrAIFall is a local-first MTG intelligence stack where Scryfall bulk data is normalized into SQLite, optionally indexed semantically in ChromaDB, queried through a reusable Python retrieval layer, and surfaced through notebooks and a growing FastAPI web UI. The most important design choice is that there is one shared backend package and multiple interfaces on top of it, which keeps the system understandable and avoids duplicate logic.

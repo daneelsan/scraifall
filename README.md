@@ -10,6 +10,7 @@ ScrAIFall is a notebook-driven Magic: The Gathering card intelligence project bu
 - [Scryfall image handling](https://scryfall.com/docs/api/images)
 - [Scryfall tag references](https://scryfall.com/docs/api/tags)
 - [`docs/architecture.md`](docs/architecture.md)
+- [`docs/mcp_server.md`](docs/mcp_server.md)
 - [uv documentation](https://docs.astral.sh/uv/)
 - [ChromaDB documentation](https://docs.trychroma.com/)
 - [Sentence Transformers documentation](https://www.sbert.net/)
@@ -322,6 +323,68 @@ Useful routes right now:
 - `/cards/{scryfall_id}` — first local card detail page
 - `/health` — JSON health payload
 - `/static/app.css` — web stylesheet
+
+## Codex MCP server
+
+For the dedicated MCP-server walkthrough, see [`docs/mcp_server.md`](docs/mcp_server.md).
+
+ScrAIFall also exposes a local, read-only MCP server for Codex on the same machine.
+This server is intentionally retrieval-only: it can search cards, fetch local cached image paths,
+run art search, and run image-to-image similarity search, but it does not sync data, cache
+images, or rebuild indexes on demand.
+
+### What it exposes
+
+- `search_cards`
+  - wraps `find_cards(...)` for `name`, literal `oracle`, or semantic `concept` search
+- `get_card`
+  - returns one card plus cached image availability
+- `search_art`
+  - wraps text → art retrieval over the local cached image corpus
+- `find_similar_art_from_card`
+  - finds similar art from one cached card image
+- `find_similar_art_from_path`
+  - finds similar art from a local reference image path
+- `get_card_image`
+  - returns absolute local cached image paths for `normal` or `art_crop`
+
+### Run it locally
+
+```bash
+uv run scraifall-mcp
+```
+
+For Codex, configure it as a local stdio MCP server. A typical local config looks like:
+
+```toml
+[mcp_servers.scraifall]
+command = "uv"
+args = ["run", "scraifall-mcp"]
+cwd = "/absolute/path/to/scraifall"
+```
+
+The MCP tools return absolute local image paths from the existing cache. On the same machine,
+Codex can then embed those returned paths directly into chat replies as local images.
+
+### Readiness and image behavior
+
+- Semantic MCP search stays read-only and blocks when the text index is missing or stale.
+- Art MCP tools use the saved default image universe when `set_codes` is omitted.
+- Art MCP tools never fetch remote images; they search only the locally cached corpus.
+- `HEIC` is still out of scope for the demo. Convert uploaded/reference images to `JPEG` or
+  `PNG` first.
+
+### Suggested project instruction snippet
+
+If Codex is being used heavily against this repo, a useful project instruction is:
+
+```text
+Use the ScrAIFall MCP server for MTG card lookup, local image lookup, and art search before falling back to ad hoc repository inspection.
+When ScrAIFall returns preferred_image_path values, render them in the reply when the user is asking about art or images.
+For image-first requests, prefer a follow-up get_card_image call for the top hits when needed to make image rendering explicit and reliable.
+When the user asks for transparency or demo/report detail, include the exact ScrAIFall MCP tool call that was used.
+When relevant, also include the backend Python retrieval call and the original versus normalized query.
+```
 
 On `/search`, use the `Sets` field to constrain results to one or more set codes such as `LEA,LEB`.
 This is especially useful when the local image corpus only covers selected sets and most cards
