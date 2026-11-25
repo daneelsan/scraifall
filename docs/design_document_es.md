@@ -1,0 +1,686 @@
+# Documento de Diseño — ScrAIFall
+
+## 1. Resumen
+
+ScrAIFall es un sistema local para explorar cartas de [*Magic: The Gathering*](https://magic.wizards.com/en)
+con datos públicos de [Scryfall](https://scryfall.com).
+
+El sistema reúne tres capacidades:
+
+- búsqueda textual exacta sobre una base local de cartas
+- búsqueda semántica por concepto sobre índices vectoriales persistidos
+- búsqueda visual sobre un corpus local de imágenes cacheadas
+
+El proyecto está hecho para una demostración académica. No busca reemplazar a Scryfall. Tampoco
+busca resolver un caso de producción completo. Su valor está en la arquitectura. Combina una base
+estructurada, búsqueda vectorial, un corpus visual acotado y varias interfaces locales sobre una
+misma capa de recuperación.
+
+Este documento sirve como base para el reporte y para la presentación. Por eso se concentra en la
+arquitectura, en las decisiones de diseño y en los límites del sistema.
+
+## 2. Problema
+
+Buscar cartas de *Magic: The Gathering* no es solo filtrar texto. El problema cambia cuando el
+sistema debe trabajar localmente, sin depender de una API remota durante la consulta, y además debe
+cubrir más de un tipo de búsqueda.
+
+Aquí aparecen cuatro necesidades claras:
+
+1. **Las cartas combinan texto, estructura y contenido visual.**
+   No basta con guardar nombre y texto Oracle. También importan sets, tipos, variantes de imagen y
+   metadatos del arte.
+
+2. **Las consultas no siempre son literales.**
+   Un usuario puede buscar por nombre exacto, por una frase del texto Oracle, por un concepto como
+   “board wipe” o “mana dork”, o por una idea visual como “cards with cats in the art”.
+
+3. **La búsqueda visual requiere otra infraestructura.**
+   Una base relacional sirve para la parte estructurada. No resuelve por sí sola la similitud entre
+   imágenes ni las consultas de texto a imagen.
+
+4. **La demostración debe ser explicable.**
+   No alcanza con devolver resultados. El sistema debe poder mostrar qué consulta ejecutó, qué índice
+   usó y cuál fue el alcance real del corpus.
+
+El problema, entonces, no es solo indexar cartas. Es diseñar un sistema local que soporte
+recuperación léxica, semántica y visual sin perder trazabilidad ni control sobre el estado local.
+
+## 3. Objetivos
+
+### 3.1 Objetivo general
+
+Diseñar e implementar un sistema local para explorar cartas de *Magic: The Gathering* mediante
+consultas textuales y visuales. La arquitectura debe combinar almacenamiento estructurado, índices
+vectoriales y un corpus de imágenes en disco.
+
+### 3.2 Objetivos específicos
+
+- Sincronizar datos canónicos de cartas desde los *bulk exports* de Scryfall hacia una base local.
+- Soportar búsqueda por nombre y búsqueda léxica sobre texto Oracle.
+- Soportar búsqueda semántica textual mediante vectores persistidos.
+- Construir un corpus local de imágenes útil para visualización y recuperación visual.
+- Soportar búsqueda de arte por texto y búsqueda imagen a imagen sobre ese corpus.
+- Exponer el sistema a través de varias interfaces: Python/notebooks, web local y MCP para Codex.
+- Mantener las superficies de consulta en modo de solo lectura.
+- Hacer visible la procedencia de los resultados y el estado local necesario para obtenerlos.
+
+## 4. Alcance
+
+### 4.1 Incluido en la versión actual
+
+- Ingesta local de datos masivos de Scryfall.
+- Persistencia estructurada en SQLite.
+- Índice FTS para recuperación léxica.
+- Índice vectorial de texto en [ChromaDB](https://www.trychroma.com/).
+- Corpus local de imágenes en disco con alcance configurable por sets.
+- Índice vectorial de imágenes para recuperación de arte.
+- Interfaz web local para búsqueda textual y visual.
+- Servidor [MCP](https://modelcontextprotocol.io/introduction) local y de solo lectura para
+  integrarse con [Codex](https://developers.openai.com/codex/).
+
+### 4.2 Fuera de alcance en esta etapa
+
+- Servicio remoto multiusuario.
+- Descargas automáticas bajo demanda desde la web.
+- Almacenamiento de binarios de imagen dentro de SQLite.
+- Soporte amplio de formatos subidos por el usuario más allá de los necesarios para la demostración.
+- Ajuste fino de modelos o evaluación a escala de producción.
+
+En su estado actual, ScrAIFall debe entenderse como una demostración académica funcional. No es un
+producto final desplegado a gran escala.
+
+## 5. Criterios de diseño
+
+Las decisiones del proyecto siguen algunos criterios simples.
+
+### 5.1 Operación local
+
+Una vez preparados los datos y los índices, las consultas deben ejecutarse localmente. Esto reduce
+la dependencia de red durante la demostración y hace el comportamiento más reproducible.
+
+### 5.2 Separación de responsabilidades
+
+Cada capa resuelve un problema distinto:
+
+- SQLite guarda el estado estructurado y actúa como fuente de verdad.
+- ChromaDB guarda vectores para recuperación semántica.
+- El sistema de archivos guarda las imágenes cacheadas.
+- La capa de recuperación coordina las consultas sobre esas fuentes.
+
+### 5.3 Estado explícito
+
+Las interfaces de consulta no reconstruyen índices ni descargan imágenes en segundo plano. Si falta
+alguna pieza del estado local, el sistema debe decirlo de forma explícita.
+
+### 5.4 Universo visual acotado
+
+El corpus textual cubre todas las cartas sincronizadas. El corpus visual, en cambio, se restringe a
+un subconjunto definido por sets. Esa decisión mantiene bajo control el tamaño del sistema y deja
+claro el alcance real de la búsqueda visual.
+
+### 5.5 Salidas explicables
+
+La demostración requiere más que una lista de resultados. También necesita mostrar qué herramienta
+se usó, qué consulta efectiva se ejecutó y qué corpus o índice intervino en la respuesta.
+
+## 6. Arquitectura general
+
+La arquitectura se puede leer como cinco capas: fuente de datos, ingesta, almacenamiento,
+recuperación e interfaces.
+
+```mermaid
+flowchart LR
+    S[Scryfall\nbulk data e image URLs] --> I[Ingesta y normalización]
+    I --> Q[(SQLite)]
+    I --> F[data/images/]
+    Q --> R[Capa de recuperación]
+    Q --> V[(ChromaDB)]
+    F --> V
+    V --> R
+    R --> N[Notebooks / Python API]
+    R --> W[Web local]
+    R --> M[MCP / Codex]
+```
+
+SQLite concentra el estado estructurado. ChromaDB se usa para búsqueda por similitud. El sistema de
+archivos guarda las imágenes cacheadas. La capa de recuperación se apoya en esas tres piezas y
+expone una interfaz común al resto del sistema.
+
+### 6.1 Lectura por capas
+
+- **Fuente de datos:** Scryfall provee el dataset canónico y las URLs de imágenes.
+- **Ingesta:** transforma ese material a un formato interno estable para consulta local.
+- **Almacenamiento:** divide estructura, vectores e imágenes en soportes distintos.
+- **Recuperación:** decide qué camino usar según el tipo de consulta.
+- **Interfaces:** exponen la misma capa base a usuarios humanos o a asistentes como Codex.
+
+### 6.2 Idea arquitectónica principal
+
+La arquitectura no intenta resolver todo en una sola base o una sola interfaz. Usa el componente más
+conveniente para cada parte y luego centraliza la lógica de consulta en una capa de recuperación
+común. Eso evita duplicar reglas entre notebooks, web y MCP.
+
+## 7. Ingesta y preparación de datos
+
+La primera etapa del sistema transforma el material de Scryfall en un estado local utilizable.
+
+```mermaid
+flowchart TD
+    A[Bulk export de Scryfall] --> B[Descarga o reutilización local]
+    B --> C[Lectura por streaming]
+    C --> D[Normalización de cartas, caras e imágenes]
+    D --> E[Reemplazo de tablas en SQLite]
+    E --> F[Reconstrucción de FTS]
+    F --> G[Marcado de índice semántico como desactualizado]
+```
+
+### 7.1 Por qué hay una etapa de normalización
+
+El formato original de Scryfall es rico, pero no está optimizado para las consultas locales del
+proyecto. La normalización extrae y organiza:
+
+- datos de la carta principal
+- datos de caras cuando aplica
+- metadatos de imágenes
+- campos auxiliares para búsqueda y visualización
+
+### 7.2 Por qué se reemplaza el estado estructurado
+
+La sincronización trabaja como una reconstrucción controlada del estado estructurado. Ese enfoque es
+fácil de razonar. Evita desalineaciones entre ejecuciones. Además, funciona bien para una
+arquitectura basada en snapshots bulk y no en escritura transaccional incremental.
+
+## 8. Diseño de datos y almacenamiento
+
+### 8.1 SQLite como fuente de verdad
+
+SQLite concentra la representación estructurada del sistema:
+
+- cartas
+- caras de cartas
+- metadatos de imágenes
+- tablas de ejecución (*runs*)
+- índice FTS para búsqueda textual
+
+Se eligió SQLite por tres razones prácticas: es simple de operar, funciona bien en entorno local y
+alcanza para el tamaño actual del proyecto.
+
+### 8.2 ChromaDB para búsqueda semántica
+
+Las búsquedas por similitud, tanto de texto como de imágenes, se resuelven en ChromaDB. SQLite se
+usa para estructura y filtrado. ChromaDB se usa para vectores y recuperación vectorial. Esa
+separación evita forzar a una sola herramienta a resolver dos problemas distintos.
+
+### 8.3 Imágenes en disco, no en la base de datos
+
+Las imágenes se guardan en `data/images/`. SQLite conserva solo los metadatos necesarios:
+
+- qué carta tiene imagen
+- qué variantes están disponibles
+- dónde está el archivo local
+- cuál fue el estado de descarga
+
+Guardar binarios en SQLite habría aumentado el tamaño de la base y mezclado responsabilidades.
+Mantener archivos en disco y metadatos en la base deja el diseño más simple y facilita su uso desde
+la web y desde Codex.
+
+### 8.4 Modelo de datos resumido
+
+En términos conceptuales, el sistema mantiene cuatro grupos de datos:
+
+- **datos canónicos de cartas**
+- **metadatos de imágenes**
+- **estado de ejecuciones** de sincronización, caché e indexado
+- **vectores persistidos** para texto e imagen
+
+Esta división permite responder preguntas distintas sin mezclar responsabilidades. SQLite responde
+qué cartas existen y qué metadatos tienen. ChromaDB responde qué elementos son similares. El sistema
+de archivos aporta los artefactos visuales concretos.
+
+```mermaid
+erDiagram
+    cards ||--o{ card_faces : has
+    cards ||--o{ images : has
+    bulk_sync_runs {
+        int id
+        string bulk_type
+        string updated_at
+        string local_path
+        string status
+    }
+    image_cache_runs {
+        int id
+        string image_versions
+        string set_scope
+        string status
+    }
+    image_index_runs {
+        int id
+        string model_name
+        string image_version
+        string set_scope
+        string status
+    }
+    cards {
+        string scryfall_id
+        string oracle_id
+        string name
+        string type_line
+        string oracle_text
+        string search_text
+        string set_code
+        string rarity
+        int has_image
+    }
+    card_faces {
+        string card_id
+        int face_index
+        string name
+        string oracle_text
+    }
+    images {
+        string image_id
+        string card_id
+        string image_version
+        string local_path
+        string status
+    }
+```
+
+## 9. Diseño del corpus de imágenes
+
+El corpus textual cubre todas las cartas sincronizadas. El corpus de imágenes es más pequeño y se
+maneja de forma explícita.
+
+```mermaid
+flowchart TD
+    A[Corpus total de cartas sincronizadas] --> B{¿La carta pertenece\nal universo de imágenes?}
+    B -- Sí --> C[Descargar variantes\nnormal y art_crop]
+    B -- No --> D[Guardar solo metadatos\nde imagen en SQLite]
+    C --> E[data/images/]
+    C --> F[images en SQLite]
+    D --> F
+    E --> G[Índice visual en ChromaDB]
+```
+
+### 9.1 Universo de imágenes
+
+No se descargan todas las imágenes posibles. El sistema define un **universo de imágenes** a partir
+de sets seleccionados. Solo ese subconjunto controla qué archivos se cachean y qué imágenes entran
+en la búsqueda visual.
+
+Esta restricción es intencional. Reduce almacenamiento, acorta tiempos de indexado y evita dar a
+entender que la búsqueda visual cubre más de lo que realmente cubre.
+
+### 9.2 Variantes elegidas
+
+El proyecto conserva dos variantes por carta:
+
+- `normal`, útil para mostrar la carta completa
+- `art_crop`, útil para indexado y recuperación visual centrada en el arte
+
+La combinación cubre lo necesario para la interfaz y para la parte multimodal sin inflar el corpus
+con variantes poco usadas en la demostración.
+
+### 9.3 Consecuencia práctica de este diseño
+
+Una consulta textual puede recuperar cartas fuera del universo visual activo. En cambio, una
+consulta visual solo puede trabajar sobre el subconjunto de imágenes efectivamente cacheadas e
+indexadas. Esta diferencia es una decisión de arquitectura, no un error del sistema.
+
+## 10. Diseño de recuperación
+
+La capa de recuperación decide qué ruta seguir según el tipo de consulta y luego devuelve resultados
+en un formato común.
+
+```mermaid
+flowchart TD
+    Q[Consulta del usuario] --> T{Tipo de consulta}
+    T -- Nombre --> N[Búsqueda nominal / FTS en SQLite]
+    T -- Oracle literal --> O[FTS en SQLite]
+    T -- Semántica textual --> S[Vectores de texto en ChromaDB]
+    T -- Texto a arte --> A[Vectores de imagen en ChromaDB]
+    T -- Imagen a imagen --> I[Similitud visual en ChromaDB]
+    N --> D[Normalización y deduplicación]
+    O --> D
+    S --> D
+    A --> D
+    I --> D
+    D --> R[Resultados con metadatos\ne imágenes disponibles]
+```
+
+### 10.1 Recuperación textual exacta
+
+Se usa para búsquedas por nombre y para coincidencias literales sobre texto Oracle. Es la línea base
+del sistema y también la forma más precisa de consultar textos bien definidos.
+
+### 10.2 Recuperación semántica textual
+
+Se usa cuando la consulta apunta a significado y no a coincidencia exacta. En este modo interviene
+el índice vectorial textual, y de forma opcional una capa de normalización de jerga de MTG.
+
+### 10.3 Recuperación semántica visual
+
+Se usa cuando el usuario describe una idea visual con texto, por ejemplo “cats in the art”. La
+consulta se transforma en un vector y se compara contra vectores calculados sobre imágenes
+`art_crop` del corpus local.
+
+### 10.4 Recuperación imagen a imagen
+
+Se usa cuando el usuario ya tiene una imagen de referencia y quiere encontrar cartas visualmente
+similares dentro del universo local activo.
+
+### 10.5 Normalización y deduplicación
+
+Después de recuperar candidatos, el sistema normaliza la salida a un formato común. Entre otras
+cosas:
+
+- deduplica por identidad de carta cuando hay múltiples impresiones
+- elige una impresión representativa dentro del alcance activo
+- adjunta metadatos e imágenes locales cuando existen
+
+Esta etapa es importante porque permite que varias estrategias de recuperación compartan la misma
+salida hacia notebooks, web y MCP.
+
+## 11. Normalización semántica y jerga de MTG
+
+El dominio tiene vocabulario propio. Términos como “board wipe”, “mana dork” o “blink” no siempre
+aparecen literalmente en el texto Oracle, pero sí expresan conceptos relevantes para la búsqueda.
+
+Para mejorar la recuperación semántica textual, el sistema incorpora una capa de normalización
+curada para términos de alta confianza. La consulta original no se reemplaza. Se enriquece. Esto
+permite adaptar la búsqueda al lenguaje real del dominio sin cambiar el modelo base.
+
+El papel de esta capa no es “entender mejor Magic” en abstracto. Su función es reducir la distancia
+entre la forma en que habla la comunidad y la representación que entra al índice semántico.
+
+## 12. Interfaces del sistema
+
+ScrAIFall expone tres superficies principales.
+
+### 12.1 API de Python y notebooks
+
+Es la interfaz más flexible para exploración, evaluación y comparación de resultados. Fue la
+primera superficie del proyecto y sigue siendo la más útil para experimentar con consultas,
+umbrales y corpus.
+
+### 12.2 Web local
+
+La web está pensada para exploración interactiva y demostración. Sigue el mismo principio del resto
+del sistema. Si falta un índice o un corpus, informa el problema y sugiere el comando a ejecutar,
+pero no modifica el estado local por su cuenta.
+
+```mermaid
+flowchart TD
+    A[Request del navegador] --> B[FastAPI route]
+    B --> C[Parseo de controles]
+    C --> D{Modo de consulta}
+    D -- nombre --> E[find_cards name=...]
+    D -- Oracle --> F[find_cards oracle=...]
+    D -- semántica --> G[Verificar índice textual]
+    G -- listo --> H[find_cards semantic=...]
+    G -- no listo --> I[Renderizar mensaje de ayuda]
+    E --> J[Construir contexto]
+    F --> J
+    H --> J
+    I --> J
+    J --> K[Jinja renderiza HTML]
+```
+
+En la búsqueda visual, el flujo cambia un poco. Primero se valida el universo de imágenes y el
+estado del índice visual. Recién después se elige entre búsqueda texto a arte, referencia por carta
+o referencia por imagen subida.
+
+### 12.3 MCP local para Codex
+
+La interfaz [MCP](https://modelcontextprotocol.io/introduction) convierte ScrAIFall en una
+superficie de herramientas para [Codex](https://developers.openai.com/codex/). En vez de hacer que
+el asistente inspeccione el repositorio o improvise consultas, le da acceso explícito a búsquedas
+de cartas, búsqueda semántica y recuperación visual.
+
+Desde el punto de vista arquitectónico, MCP cumple dos funciones. Hace la demostración más trazable.
+También separa la interfaz conversacional de los detalles internos de almacenamiento e indexado.
+
+## 13. MCP como interfaz arquitectónica
+
+La capa MCP merece una sección propia porque no es solo “otro cliente”. Cambia la forma en que un
+asistente interactúa con el sistema.
+
+### 13.1 Qué problema resuelve MCP aquí
+
+Sin MCP, un asistente como Codex tendría dos alternativas pobres:
+
+- inspeccionar archivos del repositorio e inferir cómo consultar los datos
+- responder de forma ad hoc sin acceso directo a la capa de recuperación
+
+Con MCP, ScrAIFall expone una superficie de herramientas pequeña, explícita y estable. El asistente
+ya no necesita deducir cómo buscar. Puede llamar a herramientas del sistema directamente.
+
+### 13.2 Modelo de transporte
+
+La implementación actual usa un servidor MCP local por `stdio`.
+
+```mermaid
+flowchart LR
+    C[Codex / cliente MCP] <--> S[Servidor MCP local\nscraifall-mcp]
+    S --> H[Handlers Python]
+    H --> R[Capa de recuperación]
+    R --> Q[(SQLite)]
+    R --> V[(ChromaDB)]
+    R --> F[data/images/]
+```
+
+Eso implica que:
+
+- Codex lanza el servidor localmente
+- las llamadas viajan por entrada y salida estándar
+- el servidor corre en la misma máquina que el repositorio y los datos
+- no hay despliegue HTTP remoto en esta etapa
+
+### 13.3 Flujo lógico de una consulta MCP
+
+```mermaid
+flowchart TD
+    A[Prompt en Codex] --> B[Llamada MCP]
+    B --> C[Servidor scraifall-mcp]
+    C --> D[Validación y normalización de inputs]
+    D --> E[Chequeo de estado listo]
+    E -- listo --> F[Llamada a la capa de recuperación]
+    E -- no listo --> G[Respuesta bloqueada con explicación]
+    F --> H[Serialización de resultados]
+    H --> I[Respuesta estructurada a Codex]
+    G --> I
+```
+
+### 13.4 Superficie de herramientas
+
+La interfaz MCP actual expone herramientas de solo lectura. Las más importantes son:
+
+- búsqueda de cartas por nombre, Oracle o semántica
+- búsqueda de arte por texto
+- búsqueda de arte similar a partir de una carta o una imagen local
+- obtención de imágenes cacheadas de una carta
+- consulta del estado del sistema para demostraciones
+
+La decisión de mantener esta superficie pequeña es importante. Ayuda a que la demostración sea
+predecible y reduce la posibilidad de que la interfaz conversacional haga cosas fuera del alcance
+del proyecto.
+
+### 13.5 Por qué MCP es de solo lectura
+
+La capa MCP no sincroniza datos, no descarga imágenes y no reconstruye índices. Solo consulta el
+estado actual del sistema.
+
+Esa restricción tiene tres ventajas:
+
+- evita efectos secundarios durante una conversación
+- mantiene trazabilidad entre consulta y estado local
+- separa con claridad la preparación del sistema y el uso del sistema
+
+### 13.6 Entrega de imágenes en MCP
+
+MCP no devuelve binarios de imagen. Devuelve rutas locales absolutas a imágenes ya cacheadas.
+
+Esa decisión encaja bien con el objetivo del proyecto:
+
+- mantiene la interfaz liviana
+- reutiliza el caché visual ya existente
+- permite que Codex renderice imágenes locales en la misma máquina
+
+### 13.7 Valor para la presentación
+
+MCP vuelve la demostración más sólida por dos motivos. Primero, muestra el sistema como una
+arquitectura con interfaces bien definidas y no solo como una web local. Segundo, hace más visible
+la procedencia de las respuestas: qué herramienta se llamó, qué consulta efectiva se ejecutó y qué
+corpus intervino.
+
+## 14. Estado listo para consulta
+
+El sistema distingue entre tener código implementado y tener estado local suficiente para consultar.
+Para responder una consulta no alcanza con que exista una función. También tienen que existir los
+datos, el índice o el corpus correspondientes.
+
+```mermaid
+flowchart LR
+    DB[SQLite lista] --> Ready{¿Consulta posible?}
+    TXT[Índice textual listo] --> Ready
+    UNI[Universo visual definido] --> Ready
+    IMG[Corpus visual cacheado] --> Ready
+    IDX[Índice visual listo] --> Ready
+    Ready -- Sí --> Run[Ejecutar consulta]
+    Ready -- No --> Block[Bloquear y explicar qué falta]
+```
+
+Por eso se mantienen señales explícitas para:
+
+- base SQLite
+- índice semántico de texto
+- universo de imágenes
+- corpus cacheado
+- índice de imágenes
+
+Esta separación evita errores silenciosos y hace más simple explicar por qué una consulta puede o no
+puede ejecutarse en un momento dado.
+
+### 14.1 Estado listo como parte del diseño
+
+En este proyecto, el estado listo no es un detalle operativo secundario. Es parte de la
+arquitectura porque condiciona el comportamiento de todas las interfaces. La web y MCP, por
+ejemplo, no intentan “arreglar” el estado por detrás. Primero verifican si pueden consultar y, si
+no, bloquean y explican.
+
+## 15. Decisiones de diseño y compromisos
+
+### 15.1 SQLite en lugar de una base de datos más compleja
+
+SQLite alcanza para el tamaño actual del sistema, reduce fricción de instalación y simplifica la
+operación local. Para una demostración de curso, esas ventajas pesan más que las capacidades
+adicionales de una base orientada a despliegue distribuido.
+
+### 15.2 ChromaDB además de FTS
+
+FTS resuelve bien coincidencia léxica. No resuelve, en cambio, consultas por significado ni
+similitud entre imágenes. Por eso el sistema necesita una capa vectorial aparte.
+
+### 15.3 Imágenes fuera de la base de datos
+
+El objetivo no es centralizar todo en SQLite, sino separar tipos de datos. Las imágenes son
+artefactos binarios. La base guarda estructura y metadatos. Esa división hace el sistema más fácil
+de mantener y más liviano de mover.
+
+### 15.4 Universo visual restringido por sets
+
+La búsqueda visual trabaja sobre un corpus más caro de mantener que el textual. Acotarlo por sets
+permite controlar almacenamiento e indexado. También deja claro el alcance real de cada consulta.
+
+### 15.5 MCP local y de solo lectura
+
+En la demostración, MCP no administra el sistema. Lo consulta. Esa restricción evita efectos
+secundarios durante una conversación y vuelve más confiable la trazabilidad de cada respuesta.
+
+### 15.6 Más de una interfaz sobre la misma capa base
+
+Mantener notebooks, web y MCP sobre una misma capa de recuperación tiene un costo. Obliga a cuidar
+la coherencia entre interfaces. A cambio, evita duplicar lógica y hace que el proyecto sea más
+fácil de explicar como sistema.
+
+## 16. Limitaciones actuales
+
+El sistema funciona, pero tiene límites claros.
+
+### 16.1 No está pensado como producto final
+
+La arquitectura prioriza operación local, trazabilidad y facilidad de demostración. No prioriza
+escala, multiusuario ni alta disponibilidad.
+
+### 16.2 La búsqueda visual depende del corpus local
+
+Si un set no forma parte del universo de imágenes, sus cartas no aparecen en la búsqueda visual. No
+es un fallo del índice. Es una consecuencia directa del alcance elegido.
+
+### 16.3 La búsqueda semántica es aproximada
+
+Los vectores permiten recuperar por similitud, pero no garantizan coincidencias perfectas. Pueden
+aparecer falsos positivos o resultados solo parcialmente relevantes.
+
+### 16.4 El soporte de formatos de imagen es acotado
+
+Para la demostración se aceptan principalmente `JPEG` y `PNG`. Otros formatos, como `.heic`,
+quedan fuera por simplicidad y por evitar problemas de decodificación local.
+
+### 16.5 La cobertura visual no es uniforme
+
+No todas las cartas que aparecen en resultados textuales tienen imágenes locales cacheadas. Cuando
+eso ocurre, la interfaz debe mostrarlo como ausencia de caché y no como error de búsqueda.
+
+### 16.6 La evaluación todavía es parcial
+
+El sistema ya permite comparación de consultas y mediciones básicas, pero aún no tiene una
+evaluación amplia y sistemática para todas las modalidades de recuperación.
+
+## 17. Trabajo futuro
+
+Las extensiones más razonables del proyecto se agrupan en cuatro líneas.
+
+### 17.1 Calidad de recuperación
+
+- ampliar benchmarks de búsqueda textual y visual
+- analizar falsos positivos y falsos negativos con más sistematicidad
+- ajustar mejor umbrales como `min_score`
+
+### 17.2 Experiencia de uso
+
+- unificar mejor la experiencia entre búsqueda textual y visual
+- mejorar controles de modo, alcance y explicación
+- mostrar con más claridad por qué un resultado fue recuperado
+
+### 17.3 Corpus visual
+
+- ampliar la cantidad de sets cacheados
+- mejorar la administración del universo visual por defecto
+- estudiar estrategias de indexado incremental más finas
+
+### 17.4 Interfaces y recuperación multimodal
+
+- comparar distintos modelos de embedding
+- explorar mejores representaciones textuales para cartas
+- extender MCP con más herramientas de diagnóstico y demostración
+
+## 18. Conclusión
+
+ScrAIFall organiza un problema heterogéneo —texto estructurado, búsqueda semántica y recuperación
+visual— en una arquitectura relativamente simple de operar.
+
+La base del sistema es una división clara de responsabilidades:
+
+- SQLite para estado estructurado
+- ChromaDB para vectores
+- sistema de archivos para imágenes cacheadas
+- una capa de recuperación común para coordinar esas piezas
+- varias interfaces locales sobre la misma capa de recuperación
+
+El valor del proyecto no está solo en que cada pieza funcione por separado. Está en que esas piezas
+forman un sistema coherente. Esa coherencia permite usar el documento como base de la presentación.
+Cada sección del sistema responde a un problema concreto y se relaciona con las demás sin depender
+de automatismos ocultos ni infraestructura innecesaria.
