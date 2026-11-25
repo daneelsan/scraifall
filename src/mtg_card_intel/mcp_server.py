@@ -1351,7 +1351,9 @@ def create_mcp_server():
         instructions=(
             "This server only covers Magic: The Gathering cards and card art sourced through the "
             "local ScrAIFall data stack. Prefer these tools for MTG card lookup, Oracle-text search, "
-            "semantic concept search, and cached local card-art retrieval."
+            "semantic concept search, and cached local card-art retrieval. By default, include a "
+            "compact provenance block in ScrAIFall answers with the exact MCP tool call, backend "
+            "Python retrieval call, retrieval basis, and relevant scope or normalized-query details."
         ),
     )
 

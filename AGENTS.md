@@ -11,6 +11,6 @@
 - Do not mix in `search_cards` or other text-search fallbacks for art-search requests unless the user explicitly asks for a broader or hybrid search.
 - When presenting art-search results, briefly state that the ranking comes from the local cached image corpus and local image index.
 - When presenting art-search results, keep the output image-first: show the images first, and keep any text explanation secondary and concise.
-- For demo-oriented ScrAIFall answers, show provenance by default: include the exact MCP tool call, the backend Python retrieval call, the retrieval basis, and the effective set scope when relevant.
+- For ScrAIFall answers, show provenance by default: include the exact MCP tool call, the backend Python retrieval call, the retrieval basis, and the effective set scope when relevant.
 - When semantic normalization is used, also include the original query and the normalized semantic query.
 - Prefer a compact provenance block for this, for example: tool call, backend call, retrieval basis, and original versus normalized query when applicable.
