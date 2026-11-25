@@ -709,6 +709,11 @@ def find_cards_by_image_query(
     query: str,
     top_k: int = 20,
     set_codes: list[str] | None = None,
+    colors: list[str] | None = None,
+    color_identity: list[str] | None = None,
+    mana_value: int | float | None = None,
+    mana_value_min: int | float | None = None,
+    mana_value_max: int | float | None = None,
     min_score: float | None = None,
     settings: Settings | None = None,
     provider: str | ImageEmbeddingProvider | None = None,
@@ -727,7 +732,15 @@ def find_cards_by_image_query(
         settings=settings,
     )
 
-    filters = {"set_codes": list(set_codes or [])} if set_codes else None
+    filters = _merge_filters(
+        None,
+        colors=colors,
+        color_identity=color_identity,
+        mv=mana_value,
+        mv_min=mana_value_min,
+        mv_max=mana_value_max,
+        set_codes=set_codes,
+    )
     return _image_matches_from_raw(
         raw,
         store=store,
@@ -767,6 +780,8 @@ def _image_matches_from_raw(
         card = store.fetch_card_by_id(card_id)
         if card is None:
             continue
+        if not _card_matches_filters(card, filters):
+            continue
         if card.oracle_id and card.oracle_id in excluded:
             continue
         score = max(0.0, 1.0 - float(distance))
@@ -787,10 +802,42 @@ def _image_matches_from_raw(
     return _dedupe_matches(store, results, top_k=top_k, filters=filters)
 
 
+def _card_matches_filters(card: CardRecord, filters: dict[str, Any] | None) -> bool:
+    """Return whether one already-loaded card satisfies the supported filter subset."""
+
+    if not filters:
+        return True
+    if set_codes := filters.get("set_codes"):
+        if card.set_code not in set_codes:
+            return False
+    elif set_code := filters.get("set_code"):
+        if card.set_code != set_code:
+            return False
+    if colors := filters.get("colors"):
+        if not set(colors).issubset(set(card.colors or [])):
+            return False
+    if color_identity := filters.get("color_identity"):
+        if not set(color_identity).issubset(set(card.color_identity or [])):
+            return False
+    cmc_value = float(card.cmc) if card.cmc is not None else None
+    if filters.get("cmc_min") is not None:
+        if cmc_value is None or cmc_value < float(filters["cmc_min"]):
+            return False
+    if filters.get("cmc_max") is not None:
+        if cmc_value is None or cmc_value > float(filters["cmc_max"]):
+            return False
+    return True
+
+
 def find_cards_by_similar_image(
     query_image_path: str | Path,
     top_k: int = 20,
     set_codes: list[str] | None = None,
+    colors: list[str] | None = None,
+    color_identity: list[str] | None = None,
+    mana_value: int | float | None = None,
+    mana_value_min: int | float | None = None,
+    mana_value_max: int | float | None = None,
     min_score: float | None = None,
     settings: Settings | None = None,
     provider: str | ImageEmbeddingProvider | None = None,
@@ -804,7 +851,15 @@ def find_cards_by_similar_image(
         raise FileNotFoundError(f"Query image not found: {image_path}")
 
     threshold = min_score if min_score is not None else settings.image_score_threshold
-    filters = {"set_codes": list(set_codes or [])} if set_codes else None
+    filters = _merge_filters(
+        None,
+        colors=colors,
+        color_identity=color_identity,
+        mv=mana_value,
+        mv_min=mana_value_min,
+        mv_max=mana_value_max,
+        set_codes=set_codes,
+    )
     store = SQLiteStore(settings.database_path)
     image_provider = resolve_image_provider(provider=provider, settings=settings)
     try:
@@ -838,6 +893,11 @@ def find_similar_card_art(
     card_id: str,
     top_k: int = 20,
     set_codes: list[str] | None = None,
+    colors: list[str] | None = None,
+    color_identity: list[str] | None = None,
+    mana_value: int | float | None = None,
+    mana_value_min: int | float | None = None,
+    mana_value_max: int | float | None = None,
     min_score: float | None = None,
     settings: Settings | None = None,
     provider: str | ImageEmbeddingProvider | None = None,
@@ -868,7 +928,15 @@ def find_similar_card_art(
         )
 
     threshold = min_score if min_score is not None else settings.image_score_threshold
-    filters = {"set_codes": list(set_codes or [])} if set_codes else None
+    filters = _merge_filters(
+        None,
+        colors=colors,
+        color_identity=color_identity,
+        mv=mana_value,
+        mv_min=mana_value_min,
+        mv_max=mana_value_max,
+        set_codes=set_codes,
+    )
     image_provider = resolve_image_provider(provider=provider, settings=settings)
     query_embedding = image_provider.embed_images([local_path])[0]
     raw = image_query_by_embedding(

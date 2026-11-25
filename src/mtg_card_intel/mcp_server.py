@@ -1046,6 +1046,11 @@ def search_art_tool(
     *,
     query: str,
     set_codes: str | list[str] | tuple[str, ...] | None = None,
+    colors: str | list[str] | tuple[str, ...] | None = None,
+    color_identity: str | list[str] | tuple[str, ...] | None = None,
+    mana_value: int | float | None = None,
+    mana_value_min: int | float | None = None,
+    mana_value_max: int | float | None = None,
     top_k: int = 20,
     image_min_score: float | None = None,
     settings: Settings | None = None,
@@ -1054,9 +1059,24 @@ def search_art_tool(
 
     settings = settings or get_settings()
     effective_set_codes, universe_info = _resolve_image_universe(set_codes, settings=settings)
+    normalized_colors = _coerce_color_filter(colors, field_name="colors")
+    normalized_color_identity = _coerce_color_filter(
+        color_identity,
+        field_name="color_identity",
+    )
+    _validate_mana_value_filters(
+        mana_value=mana_value,
+        mana_value_min=mana_value_min,
+        mana_value_max=mana_value_max,
+    )
     query_info = {
         "mode": "art_concept",
         "query": query,
+        "colors": normalized_colors,
+        "color_identity": normalized_color_identity,
+        "mana_value": mana_value,
+        "mana_value_min": mana_value_min,
+        "mana_value_max": mana_value_max,
         "top_k": _coerce_top_k(top_k, default=20),
         "image_min_score": image_min_score,
     }
@@ -1066,6 +1086,11 @@ def search_art_tool(
         mcp_tool_call=_render_call(
             "search_art",
             query=query,
+            colors=normalized_colors,
+            color_identity=normalized_color_identity,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             set_codes=effective_set_codes,
             top_k=query_info["top_k"],
             image_min_score=image_min_score,
@@ -1073,6 +1098,11 @@ def search_art_tool(
         backend_python_call=_render_call(
             "find_cards_by_image_query",
             query=query,
+            colors=normalized_colors or None,
+            color_identity=normalized_color_identity or None,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             set_codes=effective_set_codes,
             top_k=query_info["top_k"],
             min_score=image_min_score,
@@ -1081,6 +1111,11 @@ def search_art_tool(
         original_query=query,
         effective_query=query,
         effective_set_codes=effective_set_codes,
+        effective_colors=normalized_colors,
+        effective_color_identity=normalized_color_identity,
+        effective_mana_value=mana_value,
+        effective_mana_value_min=mana_value_min,
+        effective_mana_value_max=mana_value_max,
     )
     if not query.strip():
         return _blocked_search_response(
@@ -1104,6 +1139,11 @@ def search_art_tool(
     store = _open_store(settings)
     matches = find_cards_by_image_query_impl(
         query=query,
+        colors=normalized_colors or None,
+        color_identity=normalized_color_identity or None,
+        mana_value=mana_value,
+        mana_value_min=mana_value_min,
+        mana_value_max=mana_value_max,
         set_codes=effective_set_codes,
         top_k=query_info["top_k"],
         min_score=image_min_score,
@@ -1125,6 +1165,11 @@ def find_similar_art_from_card_tool(
     *,
     card_id: str,
     set_codes: str | list[str] | tuple[str, ...] | None = None,
+    colors: str | list[str] | tuple[str, ...] | None = None,
+    color_identity: str | list[str] | tuple[str, ...] | None = None,
+    mana_value: int | float | None = None,
+    mana_value_min: int | float | None = None,
+    mana_value_max: int | float | None = None,
     top_k: int = 20,
     image_min_score: float | None = None,
     settings: Settings | None = None,
@@ -1133,9 +1178,24 @@ def find_similar_art_from_card_tool(
 
     settings = settings or get_settings()
     effective_set_codes, universe_info = _resolve_image_universe(set_codes, settings=settings)
+    normalized_colors = _coerce_color_filter(colors, field_name="colors")
+    normalized_color_identity = _coerce_color_filter(
+        color_identity,
+        field_name="color_identity",
+    )
+    _validate_mana_value_filters(
+        mana_value=mana_value,
+        mana_value_min=mana_value_min,
+        mana_value_max=mana_value_max,
+    )
     query_info = {
         "mode": "similar_art_from_card",
         "card_id": card_id,
+        "colors": normalized_colors,
+        "color_identity": normalized_color_identity,
+        "mana_value": mana_value,
+        "mana_value_min": mana_value_min,
+        "mana_value_max": mana_value_max,
         "top_k": _coerce_top_k(top_k, default=20),
         "image_min_score": image_min_score,
     }
@@ -1145,6 +1205,11 @@ def find_similar_art_from_card_tool(
         mcp_tool_call=_render_call(
             "find_similar_art_from_card",
             card_id=card_id,
+            colors=normalized_colors,
+            color_identity=normalized_color_identity,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             set_codes=effective_set_codes,
             top_k=query_info["top_k"],
             image_min_score=image_min_score,
@@ -1152,6 +1217,11 @@ def find_similar_art_from_card_tool(
         backend_python_call=_render_call(
             "find_similar_card_art",
             card_id=card_id,
+            colors=normalized_colors or None,
+            color_identity=normalized_color_identity or None,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             set_codes=effective_set_codes,
             top_k=query_info["top_k"],
             min_score=image_min_score,
@@ -1159,6 +1229,11 @@ def find_similar_art_from_card_tool(
         retrieval_basis=_image_retrieval_basis("similar_art_from_card"),
         effective_query=card_id,
         effective_set_codes=effective_set_codes,
+        effective_colors=normalized_colors,
+        effective_color_identity=normalized_color_identity,
+        effective_mana_value=mana_value,
+        effective_mana_value_min=mana_value_min,
+        effective_mana_value_max=mana_value_max,
     )
     readiness = _image_index_readiness(
         set_codes=effective_set_codes,
@@ -1176,6 +1251,11 @@ def find_similar_art_from_card_tool(
     try:
         matches = find_similar_card_art_impl(
             card_id=card_id,
+            colors=normalized_colors or None,
+            color_identity=normalized_color_identity or None,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             set_codes=effective_set_codes,
             top_k=query_info["top_k"],
             min_score=image_min_score,
@@ -1205,6 +1285,11 @@ def find_similar_art_from_path_tool(
     *,
     local_image_path: str,
     set_codes: str | list[str] | tuple[str, ...] | None = None,
+    colors: str | list[str] | tuple[str, ...] | None = None,
+    color_identity: str | list[str] | tuple[str, ...] | None = None,
+    mana_value: int | float | None = None,
+    mana_value_min: int | float | None = None,
+    mana_value_max: int | float | None = None,
     top_k: int = 20,
     image_min_score: float | None = None,
     settings: Settings | None = None,
@@ -1213,9 +1298,24 @@ def find_similar_art_from_path_tool(
 
     settings = settings or get_settings()
     effective_set_codes, universe_info = _resolve_image_universe(set_codes, settings=settings)
+    normalized_colors = _coerce_color_filter(colors, field_name="colors")
+    normalized_color_identity = _coerce_color_filter(
+        color_identity,
+        field_name="color_identity",
+    )
+    _validate_mana_value_filters(
+        mana_value=mana_value,
+        mana_value_min=mana_value_min,
+        mana_value_max=mana_value_max,
+    )
     query_info = {
         "mode": "similar_art_from_path",
         "local_image_path": str(local_image_path),
+        "colors": normalized_colors,
+        "color_identity": normalized_color_identity,
+        "mana_value": mana_value,
+        "mana_value_min": mana_value_min,
+        "mana_value_max": mana_value_max,
         "top_k": _coerce_top_k(top_k, default=20),
         "image_min_score": image_min_score,
     }
@@ -1225,6 +1325,11 @@ def find_similar_art_from_path_tool(
         mcp_tool_call=_render_call(
             "find_similar_art_from_path",
             local_image_path=str(local_image_path),
+            colors=normalized_colors,
+            color_identity=normalized_color_identity,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             set_codes=effective_set_codes,
             top_k=query_info["top_k"],
             image_min_score=image_min_score,
@@ -1232,6 +1337,11 @@ def find_similar_art_from_path_tool(
         backend_python_call=_render_call(
             "find_cards_by_similar_image",
             query_image_path=str(local_image_path),
+            colors=normalized_colors or None,
+            color_identity=normalized_color_identity or None,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             set_codes=effective_set_codes,
             top_k=query_info["top_k"],
             min_score=image_min_score,
@@ -1240,6 +1350,11 @@ def find_similar_art_from_path_tool(
         original_query=str(local_image_path),
         effective_query=str(local_image_path),
         effective_set_codes=effective_set_codes,
+        effective_colors=normalized_colors,
+        effective_color_identity=normalized_color_identity,
+        effective_mana_value=mana_value,
+        effective_mana_value_min=mana_value_min,
+        effective_mana_value_max=mana_value_max,
     )
     readiness = _image_index_readiness(
         set_codes=effective_set_codes,
@@ -1257,6 +1372,11 @@ def find_similar_art_from_path_tool(
     try:
         matches = find_cards_by_similar_image_impl(
             query_image_path=local_image_path,
+            colors=normalized_colors or None,
+            color_identity=normalized_color_identity or None,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             set_codes=effective_set_codes,
             top_k=query_info["top_k"],
             min_score=image_min_score,
@@ -1456,6 +1576,11 @@ def create_mcp_server():
     def search_art(
         query: str,
         set_codes: list[str] | None = None,
+        colors: list[str] | None = None,
+        color_identity: list[str] | None = None,
+        mana_value: int | float | None = None,
+        mana_value_min: int | float | None = None,
+        mana_value_max: int | float | None = None,
         top_k: int = 20,
         image_min_score: float | None = None,
     ) -> dict[str, Any]:
@@ -1464,6 +1589,11 @@ def create_mcp_server():
         return search_art_tool(
             query=query,
             set_codes=set_codes,
+            colors=colors,
+            color_identity=color_identity,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             top_k=top_k,
             image_min_score=image_min_score,
         )
@@ -1472,6 +1602,11 @@ def create_mcp_server():
     def find_similar_art_from_card(
         card_id: str,
         set_codes: list[str] | None = None,
+        colors: list[str] | None = None,
+        color_identity: list[str] | None = None,
+        mana_value: int | float | None = None,
+        mana_value_min: int | float | None = None,
+        mana_value_max: int | float | None = None,
         top_k: int = 20,
         image_min_score: float | None = None,
     ) -> dict[str, Any]:
@@ -1480,6 +1615,11 @@ def create_mcp_server():
         return find_similar_art_from_card_tool(
             card_id=card_id,
             set_codes=set_codes,
+            colors=colors,
+            color_identity=color_identity,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             top_k=top_k,
             image_min_score=image_min_score,
         )
@@ -1488,6 +1628,11 @@ def create_mcp_server():
     def find_similar_art_from_path(
         local_image_path: str,
         set_codes: list[str] | None = None,
+        colors: list[str] | None = None,
+        color_identity: list[str] | None = None,
+        mana_value: int | float | None = None,
+        mana_value_min: int | float | None = None,
+        mana_value_max: int | float | None = None,
         top_k: int = 20,
         image_min_score: float | None = None,
     ) -> dict[str, Any]:
@@ -1496,6 +1641,11 @@ def create_mcp_server():
         return find_similar_art_from_path_tool(
             local_image_path=local_image_path,
             set_codes=set_codes,
+            colors=colors,
+            color_identity=color_identity,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             top_k=top_k,
             image_min_score=image_min_score,
         )

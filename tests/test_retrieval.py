@@ -492,6 +492,53 @@ class RetrievalTests(unittest.TestCase):
         )
         self.assertEqual([match.card.scryfall_id for match in matches], ["murder-old"])
 
+    def test_image_query_applies_color_and_mana_value_filters(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            matches = find_cards_by_image_query(
+                "card with a cat in the art",
+                top_k=5,
+                colors=["W"],
+                mana_value_max=1,
+                min_score=0.2,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+
+        self.assertEqual([match.card.scryfall_id for match in matches], ["healer"])
+
+    def test_find_cards_by_similar_image_applies_color_filters(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        query_image = self.settings.images_dir / "cat_reference_art_crop.jpg"
+        query_image.write_bytes(b"fake-image-bytes")
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            matches = find_cards_by_similar_image(
+                query_image,
+                top_k=5,
+                colors=["W"],
+                min_score=0.2,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+
+        self.assertEqual([match.card.scryfall_id for match in matches], ["healer"])
+
     def test_find_cards_by_similar_image_returns_deduped_cards(self):
         fake_client = FakeImageClient()
         fake_provider = FakeImageProvider()
@@ -561,6 +608,29 @@ class RetrievalTests(unittest.TestCase):
             )
 
         self.assertEqual([match.card.scryfall_id for match in matches], ["murder-old"])
+
+    def test_find_similar_card_art_applies_mana_value_filters(self):
+        fake_client = FakeImageClient()
+        fake_provider = FakeImageProvider()
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=fake_provider,
+            )
+            matches = find_similar_card_art(
+                "murder-old",
+                top_k=5,
+                mana_value_max=1,
+                min_score=0.0,
+                settings=self.settings,
+                provider=fake_provider,
+                exclude_self=False,
+            )
+
+        self.assertEqual([match.card.scryfall_id for match in matches], ["healer"])
 
     def test_find_similar_card_art_accepts_cleaned_cached_image_path(self):
         fake_client = FakeImageClient()

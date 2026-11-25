@@ -233,6 +233,11 @@ Inputs:
 
 - `query`
 - `set_codes`
+- `colors`
+- `color_identity`
+- `mana_value`
+- `mana_value_min`
+- `mana_value_max`
 - `top_k`
 - `image_min_score`
 
@@ -240,6 +245,7 @@ Behavior:
 
 - runs text → art retrieval over the cached `art_crop` corpus
 - uses the saved default image universe when `set_codes` is omitted
+- accepts metadata filters for printed colors, color identity, and mana value
 - blocks when the scoped image corpus or image index is not ready
 
 ### `find_similar_art_from_card`
@@ -250,6 +256,11 @@ Inputs:
 
 - `card_id`
 - `set_codes`
+- `colors`
+- `color_identity`
+- `mana_value`
+- `mana_value_min`
+- `mana_value_max`
 - `top_k`
 - `image_min_score`
 
@@ -257,6 +268,7 @@ Behavior:
 
 - uses a cached card image as the reference image
 - searches for visually similar art in the active image universe
+- accepts metadata filters for printed colors, color identity, and mana value
 
 ### `find_similar_art_from_path`
 
@@ -266,6 +278,11 @@ Inputs:
 
 - `local_image_path`
 - `set_codes`
+- `colors`
+- `color_identity`
+- `mana_value`
+- `mana_value_min`
+- `mana_value_max`
 - `top_k`
 - `image_min_score`
 
@@ -273,6 +290,7 @@ Behavior:
 
 - embeds a local reference image
 - searches against the cached `art_crop` image index
+- accepts metadata filters for printed colors, color identity, and mana value
 - returns a friendly error for unsupported formats or unreadable files
 
 ### `get_card_image`

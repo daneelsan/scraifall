@@ -770,11 +770,16 @@ from mtg_card_intel import find_cards_by_image_query
 matches = find_cards_by_image_query(
     "card with a cat in the art",
     set_codes=["lea"],
+    colors=["W"],
+    mana_value_max=3,
     top_k=10,
     min_score=0.20,
 )
 print(matches[:3])
 ```
+
+The image query text describes the art concept, while metadata filters such as `colors`,
+`color_identity`, and `mana_value*` constrain which cards may appear in the result set.
 
 Typical workflow for image concept search:
 
@@ -792,6 +797,7 @@ from mtg_card_intel import find_similar_card_art
 matches = find_similar_card_art(
     card_id="08fc5e50-c6f7-41ec-815a-5667eefded78",
     set_codes=["lea"],
+    colors=["W"],
     top_k=9,
 )
 print(matches[:3])
@@ -809,6 +815,7 @@ from mtg_card_intel import find_cards_by_similar_image
 matches = find_cards_by_similar_image(
     query_image_path="tmp/reference_art.jpg",
     set_codes=["lea", "dom"],
+    color_identity=["R"],
     top_k=9,
     min_score=0.20,
 )

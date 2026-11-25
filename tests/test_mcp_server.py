@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from mtg_card_intel.config import Settings, configure_settings
 from mtg_card_intel.mcp_server import (
+    find_similar_art_from_card_tool,
     find_similar_art_from_path_tool,
     get_card_image_tool,
     get_system_status_tool,
@@ -330,10 +331,85 @@ class McpServerTests(unittest.TestCase):
         search_mock.assert_called_once_with(
             query="wizard art",
             set_codes=["lea", "dom"],
+            colors=None,
+            color_identity=None,
+            mana_value=None,
+            mana_value_min=None,
+            mana_value_max=None,
             top_k=20,
             min_score=None,
             settings=self.settings,
         )
+
+    def test_search_art_accepts_metadata_filters(self):
+        with (
+            patch("mtg_card_intel.mcp_server._image_index_readiness") as readiness_mock,
+            patch("mtg_card_intel.mcp_server.find_cards_by_image_query_impl") as search_mock,
+        ):
+            readiness_mock.return_value = {"status": "ready", "message": None}
+            search_mock.return_value = []
+
+            payload = search_art_tool(
+                query="people eating food",
+                colors=["r"],
+                mana_value_max=4,
+                settings=self.settings,
+            )
+
+        self.assertEqual(payload["status"], "empty")
+        self.assertEqual(payload["query_info"]["effective_colors"], ["R"])
+        self.assertEqual(payload["query_info"]["effective_mana_value_max"], 4)
+        search_mock.assert_called_once_with(
+            query="people eating food",
+            set_codes=["lea", "dom"],
+            colors=["R"],
+            color_identity=None,
+            mana_value=None,
+            mana_value_min=None,
+            mana_value_max=4,
+            top_k=20,
+            min_score=None,
+            settings=self.settings,
+        )
+
+    def test_find_similar_art_from_card_accepts_metadata_filters(self):
+        with (
+            patch("mtg_card_intel.mcp_server._image_index_readiness") as readiness_mock,
+            patch("mtg_card_intel.mcp_server.find_similar_card_art_impl") as search_mock,
+        ):
+            readiness_mock.return_value = {"status": "ready", "message": None}
+            search_mock.return_value = []
+
+            payload = find_similar_art_from_card_tool(
+                card_id="alpha-card",
+                color_identity=["r"],
+                mana_value=2,
+                settings=self.settings,
+            )
+
+        self.assertEqual(payload["status"], "empty")
+        self.assertEqual(payload["query_info"]["effective_color_identity"], ["R"])
+        self.assertEqual(payload["query_info"]["effective_mana_value"], 2)
+        search_mock.assert_called_once_with(
+            card_id="alpha-card",
+            set_codes=["lea", "dom"],
+            colors=None,
+            color_identity=["R"],
+            mana_value=2,
+            mana_value_min=None,
+            mana_value_max=None,
+            top_k=20,
+            min_score=None,
+            settings=self.settings,
+        )
+
+    def test_find_similar_art_from_path_rejects_invalid_color_codes(self):
+        with self.assertRaisesRegex(ValueError, "Unsupported colors value"):
+            find_similar_art_from_path_tool(
+                local_image_path="/tmp/example.jpg",
+                colors=["X"],
+                settings=self.settings,
+            )
 
     def test_get_system_status_reports_missing_sqlite_without_creating_it(self):
         isolated_base = Path(self.tempdir.name) / "isolated"
