@@ -232,7 +232,7 @@ def _image_index_run_is_valid(
     if row is None:
         return False
     run_scope = set(json.loads(row["set_scope"] or "[]"))
-    if requested_scope and not requested_scope.issubset(run_scope):
+    if requested_scope and run_scope and not requested_scope.issubset(run_scope):
         return False
     latest_downloaded_at = source_stats.get("latest_downloaded_at")
     if latest_downloaded_at and row["ended_at"] and latest_downloaded_at > row["ended_at"]:

@@ -365,6 +365,32 @@ class McpServerTests(unittest.TestCase):
         self.assertTrue(payload["demo_readiness"]["semantic_text_search"]["ready"])
         self.assertTrue(payload["demo_readiness"]["art_concept_search"]["ready"])
 
+    def test_get_system_status_accepts_covering_image_index_run(self):
+        run_id = self.store.start_image_index_run(
+            model_name=self.settings.local_image_embedding_model,
+            image_version="art_crop",
+            set_scope=[],
+            started_at="2026-11-25T01:50:00+00:00",
+        )
+        self.store.finish_image_index_run(
+            run_id,
+            indexed_count=1,
+            skipped_count=0,
+            failed_count=0,
+            status="completed",
+            ended_at="2026-11-25T01:56:48+00:00",
+        )
+
+        payload = get_system_status_tool(settings=self.settings)
+
+        self.assertEqual(payload["image_index"]["status"], "fresh")
+        self.assertEqual(payload["image_index"]["indexed_count"], 1)
+        self.assertEqual(payload["image_index"]["cached_source_images"], 1)
+        self.assertEqual(payload["image_index"]["updated_at"], "2026-11-25T01:56:48+00:00")
+        self.assertEqual(payload["image_index"]["set_scope"], ["lea", "dom"])
+        self.assertTrue(payload["demo_readiness"]["art_concept_search"]["ready"])
+        self.assertTrue(payload["demo_readiness"]["image_to_image_search"]["ready"])
+
     def test_find_similar_art_from_path_returns_friendly_format_message(self):
         query_path = Path(self.tempdir.name) / "reference.heic"
         query_path.write_bytes(b"not-a-real-heic")

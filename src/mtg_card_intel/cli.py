@@ -195,15 +195,21 @@ def _image_index_status_payload(store: SQLiteStore, *, image_version: str, set_c
 
     settings = get_settings()
     runtime = get_image_embedding_runtime_status(settings=settings)
-    latest_run = store.get_latest_completed_image_index_run(
+    exact_run = store.get_latest_completed_image_index_run(
         model_name=settings.local_image_embedding_model,
         image_version=image_version,
         set_scope=set_codes,
     )
-    exact_run = latest_run
     source_stats = store.fetch_image_embedding_source_stats(
         image_version=image_version,
         set_codes=set_codes,
+    )
+    latest_run = _resolve_covering_image_index_run(
+        store,
+        model_name=settings.local_image_embedding_model,
+        image_version=image_version,
+        set_codes=set_codes,
+        source_stats=source_stats,
     )
 
     if latest_run is None:
@@ -239,7 +245,7 @@ def _image_index_status_payload(store: SQLiteStore, *, image_version: str, set_c
         "indexed_count": int(latest_run["indexed_count"] or 0),
         "cached_source_images": source_stats["cached_count"],
         "updated_at": latest_run["ended_at"],
-        "set_scope": json.loads(latest_run["set_scope"]),
+        "set_scope": set_codes,
         "run_id": int(latest_run["id"]),
     }
 
