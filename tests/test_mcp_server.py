@@ -117,6 +117,8 @@ class McpServerTests(unittest.TestCase):
 
         self.assertEqual(payload["status"], "blocked")
         self.assertIn("Semantic search is not ready", payload["message"])
+        self.assertEqual(payload["universe_info"]["source"], "saved_default")
+        self.assertEqual(payload["query_info"]["effective_set_codes"], ["lea", "dom"])
 
     def test_search_cards_semantic_includes_provenance_and_normalization(self):
         with (
@@ -148,7 +150,8 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(payload["query_info"]["normalized_query"], "board wipe")
         self.assertEqual(payload["query_info"]["detected_concepts"], ["mass_removal"])
         self.assertIn("concepts:", payload["query_info"]["effective_query"])
-        self.assertEqual(payload["query_info"]["effective_set_codes"], [])
+        self.assertEqual(payload["query_info"]["effective_set_codes"], ["lea", "dom"])
+        self.assertEqual(payload["universe_info"]["source"], "saved_default")
 
     def test_search_cards_accepts_colors_and_mana_value_filters(self):
         with (
@@ -177,7 +180,7 @@ class McpServerTests(unittest.TestCase):
             mv=None,
             mv_min=None,
             mv_max=5,
-            set_codes=None,
+            set_codes=["lea", "dom"],
             top_k=10,
             min_score=None,
             has_image=None,
@@ -206,7 +209,7 @@ class McpServerTests(unittest.TestCase):
             mv=None,
             mv_min=None,
             mv_max=None,
-            set_codes=None,
+            set_codes=["lea", "dom"],
             top_k=10,
             min_score=None,
             has_image=None,
@@ -235,6 +238,36 @@ class McpServerTests(unittest.TestCase):
             colors=None,
             color_identity=None,
             mv=3,
+            mv_min=None,
+            mv_max=None,
+            set_codes=["lea", "dom"],
+            top_k=10,
+            min_score=None,
+            has_image=None,
+            normalize_mtg_lingo=False,
+            settings=self.settings,
+        )
+
+    def test_search_cards_all_sets_override_uses_full_card_corpus(self):
+        with patch("mtg_card_intel.mcp_server.find_cards_impl") as search_mock:
+            search_mock.return_value = []
+
+            payload = search_cards_tool(
+                name="Ajani",
+                all_sets=True,
+                settings=self.settings,
+            )
+
+        self.assertEqual(payload["status"], "empty")
+        self.assertEqual(payload["universe_info"]["source"], "all_cards")
+        self.assertEqual(payload["query_info"]["effective_set_codes"], [])
+        search_mock.assert_called_once_with(
+            name="Ajani",
+            oracle=None,
+            semantic=None,
+            colors=None,
+            color_identity=None,
+            mv=None,
             mv_min=None,
             mv_max=None,
             set_codes=None,

@@ -90,6 +90,7 @@ Show that literal lexical retrieval works over the local synced card corpus.
 ### Expected tool path
 
 - `search_cards(name=...)` or `search_cards(oracle=...)`
+- omitted `set_codes` now means the saved image universe unless `all_sets=True` is passed explicitly
 
 ### Expected answer shape
 
@@ -137,6 +138,7 @@ Show semantic text retrieval and, when enabled, MTG-lingo normalization.
 
 - `search_cards(semantic=..., normalize_mtg_lingo=True)`
 - optionally with structured filters such as `colors=["W"]` and `mana_value_max=5`
+- omitted `set_codes` now means the saved image universe unless `all_sets=True` is passed explicitly
 
 ### Expected answer shape
 

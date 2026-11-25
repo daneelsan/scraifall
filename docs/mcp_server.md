@@ -191,6 +191,7 @@ Inputs:
 - `mana_value_min`
 - `mana_value_max`
 - `set_codes`
+- `all_sets`
 - `top_k`
 - `semantic_min_score`
 - `normalize_mtg_lingo`
@@ -201,6 +202,8 @@ Behavior:
 - enforces the same “one primary query mode” rule as the web app
 - supports name, literal Oracle, or semantic search
 - supports a small structured filter layer for printed colors, color identity, and mana value
+- defaults to the saved image universe when `set_codes` is omitted
+- supports `all_sets=True` as an explicit escape hatch for the full synced card corpus
 - preserves set filtering and image-only filtering
 - blocks semantic search when the text index is missing or stale
 

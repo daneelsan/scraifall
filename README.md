@@ -339,6 +339,7 @@ images, or rebuild indexes on demand.
 
 - `search_cards`
   - wraps `find_cards(...)` for `name`, literal `oracle`, or semantic `concept` search, plus small MTG card filters
+  - defaults to the saved image universe when `set_codes` is omitted; pass `all_sets=True` to search the full synced card corpus
 - `get_card`
   - returns one card plus cached image availability
 - `search_art`
@@ -392,6 +393,7 @@ For the course-demo flow, show provenance by default in MCP answers:
 
 - Semantic MCP search stays read-only and blocks when the text index is missing or stale.
 - `search_cards` can combine one primary query mode with small structured filters such as printed `colors`, Commander-style `color_identity`, and `mana_value*`.
+- `search_cards` defaults to the saved image universe when `set_codes` is omitted; use `all_sets=True` when you explicitly want the full synced MTG corpus.
 - Art MCP tools use the saved default image universe when `set_codes` is omitted.
 - Art MCP tools never fetch remote images; they search only the locally cached corpus.
 - `HEIC` is still out of scope for the demo. Convert uploaded/reference images to `JPEG` or

@@ -444,6 +444,57 @@ def _resolve_image_universe(
     }
 
 
+def _resolve_card_search_universe(
+    set_codes: str | list[str] | tuple[str, ...] | None,
+    *,
+    all_sets: bool,
+    settings: Settings,
+) -> tuple[list[str], dict[str, Any]]:
+    """Resolve the default card-search scope for MCP queries."""
+
+    explicit_set_codes = _coerce_set_codes(set_codes)
+    if explicit_set_codes:
+        return explicit_set_codes, {
+            "source": "explicit",
+            "set_codes": explicit_set_codes,
+            "effective_set_codes": explicit_set_codes,
+            "scope_label": _format_set_scope(explicit_set_codes),
+            "uses_saved_default": False,
+            "saved_default_set_codes": list(settings.default_image_sets),
+            "all_sets": False,
+        }
+    if all_sets:
+        return [], {
+            "source": "all_cards",
+            "set_codes": [],
+            "effective_set_codes": [],
+            "scope_label": "all cards",
+            "uses_saved_default": False,
+            "saved_default_set_codes": list(settings.default_image_sets),
+            "all_sets": True,
+        }
+    default_set_codes = list(settings.default_image_sets)
+    if default_set_codes:
+        return default_set_codes, {
+            "source": "saved_default",
+            "set_codes": default_set_codes,
+            "effective_set_codes": default_set_codes,
+            "scope_label": _format_set_scope(default_set_codes),
+            "uses_saved_default": True,
+            "saved_default_set_codes": default_set_codes,
+            "all_sets": False,
+        }
+    return [], {
+        "source": "all_cards",
+        "set_codes": [],
+        "effective_set_codes": [],
+        "scope_label": "all cards",
+        "uses_saved_default": False,
+        "saved_default_set_codes": [],
+        "all_sets": True,
+    }
+
+
 def _database_missing_status_payload(settings: Settings) -> dict[str, Any]:
     """Return a non-mutating status payload when SQLite is absent."""
 
@@ -662,6 +713,7 @@ def search_cards_tool(
     mana_value_min: int | float | None = None,
     mana_value_max: int | float | None = None,
     set_codes: str | list[str] | tuple[str, ...] | None = None,
+    all_sets: bool = False,
     top_k: int = 10,
     semantic_min_score: float | None = None,
     normalize_mtg_lingo: bool = False,
@@ -671,7 +723,11 @@ def search_cards_tool(
     """Search cards by one query mode plus small MTG filters such as set, colors, and mana value."""
 
     settings = settings or get_settings()
-    normalized_set_codes = _coerce_set_codes(set_codes)
+    effective_set_codes, universe_info = _resolve_card_search_universe(
+        set_codes,
+        all_sets=bool(all_sets),
+        settings=settings,
+    )
     normalized_colors = _coerce_color_filter(colors, field_name="colors")
     normalized_color_identity = _coerce_color_filter(
         color_identity,
@@ -698,7 +754,8 @@ def search_cards_tool(
                     mana_value=mana_value,
                     mana_value_min=mana_value_min,
                     mana_value_max=mana_value_max,
-                    set_codes=normalized_set_codes,
+                    set_codes=effective_set_codes,
+                    all_sets=bool(all_sets),
                     top_k=_coerce_top_k(top_k, default=10),
                     semantic_min_score=semantic_min_score,
                     normalize_mtg_lingo=bool(normalize_mtg_lingo),
@@ -714,14 +771,14 @@ def search_cards_tool(
                     mv=mana_value,
                     mv_min=mana_value_min,
                     mv_max=mana_value_max,
-                    set_codes=normalized_set_codes or None,
+                    set_codes=effective_set_codes or None,
                     top_k=_coerce_top_k(top_k, default=10),
                     min_score=semantic_min_score,
                     has_image=True if has_image_only else None,
                     normalize_mtg_lingo=bool(normalize_mtg_lingo),
                 ),
                 retrieval_basis="local ScrAIFall retrieval is blocked because SQLite is missing",
-                effective_set_codes=normalized_set_codes,
+                effective_set_codes=effective_set_codes,
                 effective_colors=normalized_colors,
                 effective_color_identity=normalized_color_identity,
                 effective_mana_value=mana_value,
@@ -729,10 +786,7 @@ def search_cards_tool(
                 effective_mana_value_max=mana_value_max,
             ),
             universe_info={
-                "source": "all_cards",
-                "set_codes": normalized_set_codes,
-                "effective_set_codes": normalized_set_codes,
-                "scope_label": _format_set_scope(normalized_set_codes),
+                **universe_info,
             },
             message=blocked["message"],
         )
@@ -752,15 +806,10 @@ def search_cards_tool(
         "mana_value": mana_value,
         "mana_value_min": mana_value_min,
         "mana_value_max": mana_value_max,
+        "all_sets": bool(all_sets),
         "top_k": _coerce_top_k(top_k, default=10),
         "semantic_min_score": semantic_min_score,
         "normalize_mtg_lingo": bool(normalize_mtg_lingo),
-    }
-    universe_info = {
-        "source": "explicit" if normalized_set_codes else "all_cards",
-        "set_codes": normalized_set_codes,
-        "effective_set_codes": normalized_set_codes,
-        "scope_label": _format_set_scope(normalized_set_codes),
     }
     if len(active_query_modes) != 1:
         query_info = _with_provenance(
@@ -776,7 +825,8 @@ def search_cards_tool(
                 mana_value=mana_value,
                 mana_value_min=mana_value_min,
                 mana_value_max=mana_value_max,
-                set_codes=normalized_set_codes,
+                set_codes=effective_set_codes,
+                all_sets=bool(all_sets),
                 top_k=query_info["top_k"],
                 semantic_min_score=semantic_min_score,
                 normalize_mtg_lingo=bool(normalize_mtg_lingo),
@@ -792,14 +842,14 @@ def search_cards_tool(
                 mv=mana_value,
                 mv_min=mana_value_min,
                 mv_max=mana_value_max,
-                set_codes=normalized_set_codes or None,
+                set_codes=effective_set_codes or None,
                 top_k=query_info["top_k"],
                 min_score=semantic_min_score,
                 has_image=True if has_image_only else None,
                 normalize_mtg_lingo=bool(normalize_mtg_lingo),
             ),
             retrieval_basis="ambiguous primary query mode prevented retrieval",
-            effective_set_codes=normalized_set_codes,
+            effective_set_codes=effective_set_codes,
             effective_colors=normalized_colors,
             effective_color_identity=normalized_color_identity,
             effective_mana_value=mana_value,
@@ -828,7 +878,8 @@ def search_cards_tool(
                     mana_value=mana_value,
                     mana_value_min=mana_value_min,
                     mana_value_max=mana_value_max,
-                    set_codes=normalized_set_codes,
+                    set_codes=effective_set_codes,
+                    all_sets=bool(all_sets),
                     top_k=query_info["top_k"],
                     semantic_min_score=semantic_min_score,
                     normalize_mtg_lingo=bool(normalize_mtg_lingo),
@@ -844,7 +895,7 @@ def search_cards_tool(
                     mv=mana_value,
                     mv_min=mana_value_min,
                     mv_max=mana_value_max,
-                    set_codes=normalized_set_codes or None,
+                    set_codes=effective_set_codes or None,
                     top_k=query_info["top_k"],
                     min_score=semantic_min_score,
                     has_image=True if has_image_only else None,
@@ -853,7 +904,7 @@ def search_cards_tool(
                 retrieval_basis=_text_retrieval_basis("semantic"),
                 original_query=semantic,
                 effective_query=semantic,
-                effective_set_codes=normalized_set_codes,
+                effective_set_codes=effective_set_codes,
                 effective_colors=normalized_colors,
                 effective_color_identity=normalized_color_identity,
                 effective_mana_value=mana_value,
@@ -893,7 +944,8 @@ def search_cards_tool(
             mana_value=mana_value,
             mana_value_min=mana_value_min,
             mana_value_max=mana_value_max,
-            set_codes=normalized_set_codes,
+            set_codes=effective_set_codes,
+            all_sets=bool(all_sets),
             top_k=query_info["top_k"],
             semantic_min_score=semantic_min_score,
             normalize_mtg_lingo=bool(normalize_mtg_lingo),
@@ -909,7 +961,7 @@ def search_cards_tool(
             mv=mana_value,
             mv_min=mana_value_min,
             mv_max=mana_value_max,
-            set_codes=normalized_set_codes or None,
+            set_codes=effective_set_codes or None,
             top_k=query_info["top_k"],
             min_score=semantic_min_score,
             has_image=True if has_image_only else None,
@@ -919,7 +971,7 @@ def search_cards_tool(
         original_query=primary_query,
         normalized_query=query_info.get("normalized_query"),
         effective_query=query_info.get("semantic_query") or primary_query,
-        effective_set_codes=normalized_set_codes,
+        effective_set_codes=effective_set_codes,
         effective_colors=normalized_colors,
         effective_color_identity=normalized_color_identity,
         effective_mana_value=mana_value,
@@ -937,7 +989,7 @@ def search_cards_tool(
         mv=mana_value,
         mv_min=mana_value_min,
         mv_max=mana_value_max,
-        set_codes=normalized_set_codes or None,
+        set_codes=effective_set_codes or None,
         top_k=query_info["top_k"],
         min_score=semantic_min_score,
         has_image=True if has_image_only else None,
@@ -1369,6 +1421,7 @@ def create_mcp_server():
         mana_value_min: int | float | None = None,
         mana_value_max: int | float | None = None,
         set_codes: list[str] | None = None,
+        all_sets: bool = False,
         top_k: int = 10,
         semantic_min_score: float | None = None,
         normalize_mtg_lingo: bool = False,
@@ -1386,6 +1439,7 @@ def create_mcp_server():
             mana_value_min=mana_value_min,
             mana_value_max=mana_value_max,
             set_codes=set_codes,
+            all_sets=all_sets,
             top_k=top_k,
             semantic_min_score=semantic_min_score,
             normalize_mtg_lingo=normalize_mtg_lingo,

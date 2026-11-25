@@ -3,6 +3,7 @@
 ## Project-specific guidance
 
 - Use the ScrAIFall MCP server for MTG card lookup, local image lookup, and art search before falling back to ad hoc repository inspection.
+- For `search_cards`, omitted `set_codes` now means the saved default image universe unless the user explicitly wants the full synced card corpus.
 - When ScrAIFall returns `preferred_image_path` values, render them in the reply when the user is asking about art or images.
 - For image-first requests, prefer a follow-up `get_card_image` call for the top hits when needed to make image rendering explicit and reliable.
 - Treat ScrAIFall MCP tools as read-only: do not assume they will sync data, cache images, or rebuild indexes.
