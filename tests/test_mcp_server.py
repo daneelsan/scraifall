@@ -150,6 +150,127 @@ class McpServerTests(unittest.TestCase):
         self.assertIn("concepts:", payload["query_info"]["effective_query"])
         self.assertEqual(payload["query_info"]["effective_set_codes"], [])
 
+    def test_search_cards_accepts_colors_and_mana_value_filters(self):
+        with (
+            patch("mtg_card_intel.mcp_server._text_index_readiness") as readiness_mock,
+            patch("mtg_card_intel.mcp_server.find_cards_impl") as search_mock,
+        ):
+            readiness_mock.return_value = {"status": "ready", "message": None}
+            search_mock.return_value = []
+
+            payload = search_cards_tool(
+                semantic="board wipe",
+                colors=["w"],
+                mana_value_max=5,
+                settings=self.settings,
+            )
+
+        self.assertEqual(payload["status"], "empty")
+        self.assertEqual(payload["query_info"]["effective_colors"], ["W"])
+        self.assertEqual(payload["query_info"]["effective_mana_value_max"], 5)
+        search_mock.assert_called_once_with(
+            name=None,
+            oracle=None,
+            semantic="board wipe",
+            colors=["W"],
+            color_identity=None,
+            mv=None,
+            mv_min=None,
+            mv_max=5,
+            set_codes=None,
+            top_k=10,
+            min_score=None,
+            has_image=None,
+            normalize_mtg_lingo=False,
+            settings=self.settings,
+        )
+
+    def test_search_cards_accepts_color_identity_filters(self):
+        with patch("mtg_card_intel.mcp_server.find_cards_impl") as search_mock:
+            search_mock.return_value = []
+
+            payload = search_cards_tool(
+                name="Ajani",
+                color_identity=["w", "g"],
+                settings=self.settings,
+            )
+
+        self.assertEqual(payload["status"], "empty")
+        self.assertEqual(payload["query_info"]["effective_color_identity"], ["W", "G"])
+        search_mock.assert_called_once_with(
+            name="Ajani",
+            oracle=None,
+            semantic=None,
+            colors=None,
+            color_identity=["W", "G"],
+            mv=None,
+            mv_min=None,
+            mv_max=None,
+            set_codes=None,
+            top_k=10,
+            min_score=None,
+            has_image=None,
+            normalize_mtg_lingo=False,
+            settings=self.settings,
+        )
+
+    def test_search_cards_maps_exact_mana_value_filter(self):
+        with patch("mtg_card_intel.mcp_server.find_cards_impl") as search_mock:
+            search_mock.return_value = []
+
+            payload = search_cards_tool(
+                oracle="destroy target creature",
+                mana_value=3,
+                settings=self.settings,
+            )
+
+        self.assertEqual(payload["status"], "empty")
+        self.assertEqual(payload["query_info"]["effective_mana_value"], 3)
+        self.assertIn("mana_value=3", payload["query_info"]["mcp_tool_call"])
+        self.assertIn("mv=3", payload["query_info"]["backend_python_call"])
+        search_mock.assert_called_once_with(
+            name=None,
+            oracle="destroy target creature",
+            semantic=None,
+            colors=None,
+            color_identity=None,
+            mv=3,
+            mv_min=None,
+            mv_max=None,
+            set_codes=None,
+            top_k=10,
+            min_score=None,
+            has_image=None,
+            normalize_mtg_lingo=False,
+            settings=self.settings,
+        )
+
+    def test_search_cards_rejects_invalid_color_codes(self):
+        with self.assertRaisesRegex(ValueError, "Unsupported colors value"):
+            search_cards_tool(
+                semantic="board wipe",
+                colors=["X"],
+                settings=self.settings,
+            )
+
+    def test_search_cards_rejects_conflicting_mana_value_filters(self):
+        with self.assertRaisesRegex(ValueError, "Provide either mana_value"):
+            search_cards_tool(
+                semantic="board wipe",
+                mana_value=4,
+                mana_value_max=5,
+                settings=self.settings,
+            )
+
+    def test_search_cards_rejects_inverted_mana_value_range(self):
+        with self.assertRaisesRegex(ValueError, "mana_value_min cannot be greater"):
+            search_cards_tool(
+                semantic="board wipe",
+                mana_value_min=6,
+                mana_value_max=3,
+                settings=self.settings,
+            )
+
     def test_search_art_uses_saved_default_image_universe(self):
         with (
             patch("mtg_card_intel.mcp_server._image_index_readiness") as readiness_mock,

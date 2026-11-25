@@ -29,6 +29,7 @@ from .storage import SQLiteStore, connect
 from .types import CardMatch, CardRecord
 
 SUPPORTED_IMAGE_VARIANTS = ("normal", "art_crop")
+SUPPORTED_COLOR_CODES = ("W", "U", "B", "R", "G")
 MAX_TOP_K = 20
 
 
@@ -67,6 +68,55 @@ def _coerce_variant(variant: str | None) -> str | None:
     if normalized not in SUPPORTED_IMAGE_VARIANTS:
         raise ValueError("Unsupported image variant. Use 'normal' or 'art_crop'.")
     return normalized
+
+
+def _coerce_color_filter(
+    values: str | list[str] | tuple[str, ...] | None,
+    *,
+    field_name: str,
+) -> list[str]:
+    """Normalize one optional MTG color filter into uppercase unique values."""
+
+    if values is None:
+        return []
+    raw_values = [values] if isinstance(values, str) else list(values)
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for raw_value in raw_values:
+        for piece in str(raw_value).split(","):
+            value = piece.strip().upper()
+            if not value:
+                continue
+            if value not in SUPPORTED_COLOR_CODES:
+                allowed = ", ".join(SUPPORTED_COLOR_CODES)
+                raise ValueError(
+                    f"Unsupported {field_name} value {value!r}. Use only {allowed}."
+                )
+            if value in seen:
+                continue
+            seen.add(value)
+            normalized.append(value)
+    return normalized
+
+
+def _validate_mana_value_filters(
+    *,
+    mana_value: int | float | None,
+    mana_value_min: int | float | None,
+    mana_value_max: int | float | None,
+) -> None:
+    """Validate the supported mana-value filter combinations."""
+
+    if mana_value is not None and (mana_value_min is not None or mana_value_max is not None):
+        raise ValueError(
+            "Provide either mana_value or mana_value_min/mana_value_max, not both."
+        )
+    if (
+        mana_value_min is not None
+        and mana_value_max is not None
+        and mana_value_min > mana_value_max
+    ):
+        raise ValueError("mana_value_min cannot be greater than mana_value_max.")
 
 
 def _format_set_scope(set_codes: list[str]) -> str:
@@ -113,6 +163,11 @@ def _with_provenance(
     normalized_query: str | None = None,
     effective_query: str | None = None,
     effective_set_codes: list[str] | None = None,
+    effective_colors: list[str] | None = None,
+    effective_color_identity: list[str] | None = None,
+    effective_mana_value: int | float | None = None,
+    effective_mana_value_min: int | float | None = None,
+    effective_mana_value_max: int | float | None = None,
 ) -> dict[str, Any]:
     """Attach a standard provenance block to query info."""
 
@@ -127,6 +182,11 @@ def _with_provenance(
             "normalized_query": normalized_query,
             "effective_query": effective_query,
             "effective_set_codes": list(effective_set_codes or []),
+            "effective_colors": list(effective_colors or []),
+            "effective_color_identity": list(effective_color_identity or []),
+            "effective_mana_value": effective_mana_value,
+            "effective_mana_value_min": effective_mana_value_min,
+            "effective_mana_value_max": effective_mana_value_max,
         }
     )
     return enriched
@@ -596,6 +656,11 @@ def search_cards_tool(
     name: str | None = None,
     oracle: str | None = None,
     semantic: str | None = None,
+    colors: str | list[str] | tuple[str, ...] | None = None,
+    color_identity: str | list[str] | tuple[str, ...] | None = None,
+    mana_value: int | float | None = None,
+    mana_value_min: int | float | None = None,
+    mana_value_max: int | float | None = None,
     set_codes: str | list[str] | tuple[str, ...] | None = None,
     top_k: int = 10,
     semantic_min_score: float | None = None,
@@ -603,10 +668,20 @@ def search_cards_tool(
     has_image_only: bool = False,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Search cards by exactly one query mode plus optional set and image filters."""
+    """Search cards by one query mode plus small MTG filters such as set, colors, and mana value."""
 
     settings = settings or get_settings()
     normalized_set_codes = _coerce_set_codes(set_codes)
+    normalized_colors = _coerce_color_filter(colors, field_name="colors")
+    normalized_color_identity = _coerce_color_filter(
+        color_identity,
+        field_name="color_identity",
+    )
+    _validate_mana_value_filters(
+        mana_value=mana_value,
+        mana_value_min=mana_value_min,
+        mana_value_max=mana_value_max,
+    )
     if not settings.database_path.exists():
         blocked = _database_blocked_payload(settings)
         return _blocked_search_response(
@@ -618,6 +693,11 @@ def search_cards_tool(
                     name=name,
                     oracle=oracle,
                     semantic=semantic,
+                    colors=normalized_colors,
+                    color_identity=normalized_color_identity,
+                    mana_value=mana_value,
+                    mana_value_min=mana_value_min,
+                    mana_value_max=mana_value_max,
                     set_codes=normalized_set_codes,
                     top_k=_coerce_top_k(top_k, default=10),
                     semantic_min_score=semantic_min_score,
@@ -629,6 +709,11 @@ def search_cards_tool(
                     name=name,
                     oracle=oracle,
                     semantic=semantic,
+                    colors=normalized_colors or None,
+                    color_identity=normalized_color_identity or None,
+                    mv=mana_value,
+                    mv_min=mana_value_min,
+                    mv_max=mana_value_max,
                     set_codes=normalized_set_codes or None,
                     top_k=_coerce_top_k(top_k, default=10),
                     min_score=semantic_min_score,
@@ -637,6 +722,11 @@ def search_cards_tool(
                 ),
                 retrieval_basis="local ScrAIFall retrieval is blocked because SQLite is missing",
                 effective_set_codes=normalized_set_codes,
+                effective_colors=normalized_colors,
+                effective_color_identity=normalized_color_identity,
+                effective_mana_value=mana_value,
+                effective_mana_value_min=mana_value_min,
+                effective_mana_value_max=mana_value_max,
             ),
             universe_info={
                 "source": "all_cards",
@@ -657,6 +747,11 @@ def search_cards_tool(
         "name": name,
         "oracle": oracle,
         "semantic": semantic,
+        "colors": normalized_colors,
+        "color_identity": normalized_color_identity,
+        "mana_value": mana_value,
+        "mana_value_min": mana_value_min,
+        "mana_value_max": mana_value_max,
         "top_k": _coerce_top_k(top_k, default=10),
         "semantic_min_score": semantic_min_score,
         "normalize_mtg_lingo": bool(normalize_mtg_lingo),
@@ -676,6 +771,11 @@ def search_cards_tool(
                 name=name,
                 oracle=oracle,
                 semantic=semantic,
+                colors=normalized_colors,
+                color_identity=normalized_color_identity,
+                mana_value=mana_value,
+                mana_value_min=mana_value_min,
+                mana_value_max=mana_value_max,
                 set_codes=normalized_set_codes,
                 top_k=query_info["top_k"],
                 semantic_min_score=semantic_min_score,
@@ -687,6 +787,11 @@ def search_cards_tool(
                 name=name,
                 oracle=oracle,
                 semantic=semantic,
+                colors=normalized_colors or None,
+                color_identity=normalized_color_identity or None,
+                mv=mana_value,
+                mv_min=mana_value_min,
+                mv_max=mana_value_max,
                 set_codes=normalized_set_codes or None,
                 top_k=query_info["top_k"],
                 min_score=semantic_min_score,
@@ -695,6 +800,11 @@ def search_cards_tool(
             ),
             retrieval_basis="ambiguous primary query mode prevented retrieval",
             effective_set_codes=normalized_set_codes,
+            effective_colors=normalized_colors,
+            effective_color_identity=normalized_color_identity,
+            effective_mana_value=mana_value,
+            effective_mana_value_min=mana_value_min,
+            effective_mana_value_max=mana_value_max,
         )
         return _blocked_search_response(
             query_info=query_info,
@@ -713,6 +823,11 @@ def search_cards_tool(
                     name=name,
                     oracle=oracle,
                     semantic=semantic,
+                    colors=normalized_colors,
+                    color_identity=normalized_color_identity,
+                    mana_value=mana_value,
+                    mana_value_min=mana_value_min,
+                    mana_value_max=mana_value_max,
                     set_codes=normalized_set_codes,
                     top_k=query_info["top_k"],
                     semantic_min_score=semantic_min_score,
@@ -724,6 +839,11 @@ def search_cards_tool(
                     name=name,
                     oracle=oracle,
                     semantic=semantic,
+                    colors=normalized_colors or None,
+                    color_identity=normalized_color_identity or None,
+                    mv=mana_value,
+                    mv_min=mana_value_min,
+                    mv_max=mana_value_max,
                     set_codes=normalized_set_codes or None,
                     top_k=query_info["top_k"],
                     min_score=semantic_min_score,
@@ -734,6 +854,11 @@ def search_cards_tool(
                 original_query=semantic,
                 effective_query=semantic,
                 effective_set_codes=normalized_set_codes,
+                effective_colors=normalized_colors,
+                effective_color_identity=normalized_color_identity,
+                effective_mana_value=mana_value,
+                effective_mana_value_min=mana_value_min,
+                effective_mana_value_max=mana_value_max,
             )
             return _blocked_search_response(
                 query_info=query_info,
@@ -763,6 +888,11 @@ def search_cards_tool(
             name=name,
             oracle=oracle,
             semantic=semantic,
+            colors=normalized_colors,
+            color_identity=normalized_color_identity,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             set_codes=normalized_set_codes,
             top_k=query_info["top_k"],
             semantic_min_score=semantic_min_score,
@@ -774,6 +904,11 @@ def search_cards_tool(
             name=name.strip() if isinstance(name, str) and name.strip() else None,
             oracle=oracle.strip() if isinstance(oracle, str) and oracle.strip() else None,
             semantic=semantic.strip() if isinstance(semantic, str) and semantic.strip() else None,
+            colors=normalized_colors or None,
+            color_identity=normalized_color_identity or None,
+            mv=mana_value,
+            mv_min=mana_value_min,
+            mv_max=mana_value_max,
             set_codes=normalized_set_codes or None,
             top_k=query_info["top_k"],
             min_score=semantic_min_score,
@@ -785,6 +920,11 @@ def search_cards_tool(
         normalized_query=query_info.get("normalized_query"),
         effective_query=query_info.get("semantic_query") or primary_query,
         effective_set_codes=normalized_set_codes,
+        effective_colors=normalized_colors,
+        effective_color_identity=normalized_color_identity,
+        effective_mana_value=mana_value,
+        effective_mana_value_min=mana_value_min,
+        effective_mana_value_max=mana_value_max,
     )
 
     store = _open_store(settings)
@@ -792,6 +932,11 @@ def search_cards_tool(
         name=name.strip() if isinstance(name, str) and name.strip() else None,
         oracle=oracle.strip() if isinstance(oracle, str) and oracle.strip() else None,
         semantic=semantic.strip() if isinstance(semantic, str) and semantic.strip() else None,
+        colors=normalized_colors or None,
+        color_identity=normalized_color_identity or None,
+        mv=mana_value,
+        mv_min=mana_value_min,
+        mv_max=mana_value_max,
         set_codes=normalized_set_codes or None,
         top_k=query_info["top_k"],
         min_score=semantic_min_score,
@@ -1216,18 +1361,28 @@ def create_mcp_server():
         name: str | None = None,
         oracle: str | None = None,
         semantic: str | None = None,
+        colors: list[str] | None = None,
+        color_identity: list[str] | None = None,
+        mana_value: int | float | None = None,
+        mana_value_min: int | float | None = None,
+        mana_value_max: int | float | None = None,
         set_codes: list[str] | None = None,
         top_k: int = 10,
         semantic_min_score: float | None = None,
         normalize_mtg_lingo: bool = False,
         has_image_only: bool = False,
     ) -> dict[str, Any]:
-        """Search Magic: The Gathering cards by name, Oracle text, or semantic concept."""
+        """Search Magic: The Gathering cards by name, Oracle text, or semantic concept with small MTG filters."""
 
         return search_cards_tool(
             name=name,
             oracle=oracle,
             semantic=semantic,
+            colors=colors,
+            color_identity=color_identity,
+            mana_value=mana_value,
+            mana_value_min=mana_value_min,
+            mana_value_max=mana_value_max,
             set_codes=set_codes,
             top_k=top_k,
             semantic_min_score=semantic_min_score,

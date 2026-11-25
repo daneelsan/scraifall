@@ -185,6 +185,11 @@ Inputs:
 - `name`
 - `oracle`
 - `semantic`
+- `colors`
+- `color_identity`
+- `mana_value`
+- `mana_value_min`
+- `mana_value_max`
 - `set_codes`
 - `top_k`
 - `semantic_min_score`
@@ -195,8 +200,17 @@ Behavior:
 
 - enforces the same “one primary query mode” rule as the web app
 - supports name, literal Oracle, or semantic search
+- supports a small structured filter layer for printed colors, color identity, and mana value
 - preserves set filtering and image-only filtering
 - blocks semantic search when the text index is missing or stale
+
+Filter semantics:
+
+- `colors` means the card's printed colors
+- `color_identity` means Commander-style color identity
+- `mana_value*` is the public MCP vocabulary and maps to the existing internal mana-value filters
+- valid color values are `W`, `U`, `B`, `R`, and `G`
+- `mana_value` is exact-match, while `mana_value_min` and `mana_value_max` define a range
 
 ### `get_card`
 

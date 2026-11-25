@@ -123,6 +123,12 @@ Use ScrAIFall to find good mana dorks, and include the exact ScrAIFall query/too
 Use ScrAIFall to find blink creatures in white and blue.
 ```
 
+### Prompt D
+
+```text
+Use ScrAIFall to find white board wipes with mana value 5 or less, and include the exact ScrAIFall query/tool call used.
+```
+
 ### Intent
 
 Show semantic text retrieval and, when enabled, MTG-lingo normalization.
@@ -130,6 +136,7 @@ Show semantic text retrieval and, when enabled, MTG-lingo normalization.
 ### Expected tool path
 
 - `search_cards(semantic=..., normalize_mtg_lingo=True)`
+- optionally with structured filters such as `colors=["W"]` and `mana_value_max=5`
 
 ### Expected answer shape
 
@@ -140,6 +147,7 @@ Show semantic text retrieval and, when enabled, MTG-lingo normalization.
 ### Useful limitation to mention
 
 Semantic text search depends on the local text index and can still produce approximate or partially relevant matches.
+Printed `colors` and `color_identity` are different filters, so demos should use the one that matches the question.
 
 ---
 

@@ -338,7 +338,7 @@ images, or rebuild indexes on demand.
 ### What it exposes
 
 - `search_cards`
-  - wraps `find_cards(...)` for `name`, literal `oracle`, or semantic `concept` search
+  - wraps `find_cards(...)` for `name`, literal `oracle`, or semantic `concept` search, plus small MTG card filters
 - `get_card`
   - returns one card plus cached image availability
 - `search_art`
@@ -386,14 +386,22 @@ For the course-demo flow, show provenance by default in MCP answers:
 - original query
 - normalized query when semantic lingo normalization applies
 - effective set scope / image universe when relevant
+- effective MTG filters such as `colors`, `color_identity`, and `mana_value*` when relevant
 
 ### Readiness and image behavior
 
 - Semantic MCP search stays read-only and blocks when the text index is missing or stale.
+- `search_cards` can combine one primary query mode with small structured filters such as printed `colors`, Commander-style `color_identity`, and `mana_value*`.
 - Art MCP tools use the saved default image universe when `set_codes` is omitted.
 - Art MCP tools never fetch remote images; they search only the locally cached corpus.
 - `HEIC` is still out of scope for the demo. Convert uploaded/reference images to `JPEG` or
   `PNG` first.
+
+For MTG-specific filter semantics:
+
+- `colors` means the card's printed colors
+- `color_identity` means Commander-style color identity
+- `mana_value`, `mana_value_min`, and `mana_value_max` are the public MCP names, even though the Python retrieval layer still maps them to internal `mv` / `cmc` filters
 
 ### Suggested project instruction snippet
 
