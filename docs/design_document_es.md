@@ -13,7 +13,7 @@ El sistema reúne tres capacidades:
 
 El proyecto está hecho para una demostración académica. No busca reemplazar a Scryfall. Tampoco
 busca resolver un caso de producción completo. Su valor está en la arquitectura. Combina una base
-estructurada, búsqueda vectorial, un corpus visual acotado y varias interfaces locales sobre una
+estructurada, búsqueda vectorial, un corpus de imágenes acotado y varias interfaces locales sobre una
 misma capa de recuperación.
 
 Este documento sirve como base para el reporte y para la presentación. Por eso se concentra en la
@@ -25,7 +25,7 @@ Buscar cartas de *Magic: The Gathering* no es solo filtrar texto. El problema ca
 sistema debe trabajar localmente, sin depender de una API remota durante la consulta, y además debe
 cubrir más de un tipo de búsqueda.
 
-Aquí aparecen cuatro necesidades claras:
+Aquí aparecen cuatro necesidades:
 
 1. **Las cartas combinan texto, estructura y contenido visual.**
    No basta con guardar nombre y texto Oracle. También importan sets, tipos, variantes de imagen y
@@ -115,9 +115,13 @@ alguna pieza del estado local, el sistema debe decirlo de forma explícita.
 
 ### 5.4 Universo visual acotado
 
-El corpus textual cubre todas las cartas sincronizadas. El corpus visual, en cambio, se restringe a
-un subconjunto definido por sets. Esa decisión mantiene bajo control el tamaño del sistema y deja
-claro el alcance real de la búsqueda visual.
+El corpus textual cubre todas las cartas sincronizadas. El corpus de imágenes, en cambio, se
+restringe a un subconjunto definido por sets. Esa decisión mantiene bajo control el tamaño del
+sistema y deja claro el alcance real de la búsqueda visual.
+
+Para mantener la demostración coherente, la búsqueda de cartas expuesta por MCP también usa por
+defecto ese mismo universo guardado cuando no se especifica un alcance explícito. El corpus completo
+sigue disponible, pero como pedido explícito del usuario, no como comportamiento por defecto.
 
 ### 5.5 Salidas explicables
 
@@ -325,9 +329,16 @@ con variantes poco usadas en la demostración.
 
 ### 9.3 Consecuencia práctica de este diseño
 
-Una consulta textual puede recuperar cartas fuera del universo visual activo. En cambio, una
-consulta visual solo puede trabajar sobre el subconjunto de imágenes efectivamente cacheadas e
-indexadas. Esta diferencia es una decisión de arquitectura, no un error del sistema.
+El corpus textual en SQLite sigue cubriendo todas las cartas sincronizadas. Sin embargo, el alcance
+*por defecto* de una consulta textual vía MCP (`search_cards`) ya no es automáticamente ese corpus
+completo: cuando no se especifica `set_codes`, la consulta usa el universo de imágenes guardado por
+defecto, igual que la búsqueda visual. El usuario puede pedir explícitamente el corpus completo con
+`all_sets=True` como escape hatch.
+
+La búsqueda visual no tiene un escape equivalente: solo puede trabajar sobre el subconjunto de
+imágenes efectivamente cacheadas e indexadas, sin importar qué parámetros se pasen. Esta diferencia
+—alcance por defecto configurable en texto, alcance fijo por cobertura real en imágenes— es una
+decisión de arquitectura, no un error del sistema.
 
 ## 10. Diseño de recuperación
 
@@ -349,6 +360,10 @@ flowchart TD
     I --> D
     D --> R[Resultados con metadatos\ne imágenes disponibles]
 ```
+
+El alcance por set (universo guardado o corpus completo) ya no es exclusivo de la ruta visual.
+Desde que `search_cards` adopta por defecto el universo de imágenes guardado, ese mismo parámetro de
+alcance atraviesa casi todas las rutas de recuperación expuestas por MCP, no solo la visual.
 
 ### 10.1 Recuperación textual exacta
 
@@ -498,6 +513,8 @@ flowchart TD
 La interfaz MCP actual expone herramientas de solo lectura. Las más importantes son:
 
 - búsqueda de cartas por nombre, Oracle o semántica
+- filtrado estructurado por color, identidad de color y valor de maná sobre búsqueda de cartas,
+  arte y similitud
 - búsqueda de arte por texto
 - búsqueda de arte similar a partir de una carta o una imagen local
 - obtención de imágenes cacheadas de una carta
@@ -658,7 +675,7 @@ Las extensiones más razonables del proyecto se agrupan en cuatro líneas.
 ### 17.3 Corpus visual
 
 - ampliar la cantidad de sets cacheados
-- mejorar la administración del universo visual por defecto
+- mejorar la administración del universo de imágenes por defecto
 - estudiar estrategias de indexado incremental más finas
 
 ### 17.4 Interfaces y recuperación multimodal
@@ -681,6 +698,6 @@ La base del sistema es una división clara de responsabilidades:
 - varias interfaces locales sobre la misma capa de recuperación
 
 El valor del proyecto no está solo en que cada pieza funcione por separado. Está en que esas piezas
-forman un sistema coherente. Esa coherencia permite usar el documento como base de la presentación.
-Cada sección del sistema responde a un problema concreto y se relaciona con las demás sin depender
-de automatismos ocultos ni infraestructura innecesaria.
+forman un sistema coherente: cada capa resuelve un problema propio (§5.2), el estado necesario para
+consultar es explícito (§14) y MCP expone esa misma coherencia sin sincronizar ni reconstruir nada
+por detrás (§13.5).
