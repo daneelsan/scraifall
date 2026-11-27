@@ -15,9 +15,6 @@ El proyecto es una demostración académica, no un reemplazo de Scryfall ni un s
 producción. Su valor está en cómo combina una base estructurada, búsqueda vectorial, un corpus de
 imágenes acotado y varias interfaces locales sobre una misma capa de recuperación.
 
-Este documento sirve como base para el reporte y para la presentación. Por eso se concentra en la
-arquitectura, en las decisiones de diseño y en los límites del sistema.
-
 ## 2. Problema
 
 Buscar cartas de *Magic: The Gathering* no es solo filtrar texto. El problema cambia cuando el
@@ -27,11 +24,12 @@ cubrir más de un tipo de búsqueda.
 Aquí aparecen cuatro necesidades:
 
 1. **Las cartas combinan texto, estructura y contenido visual.**
-   No basta con guardar nombre y texto Oracle. También importan sets, tipos, variantes de imagen y
-   metadatos del arte.
+   No basta con guardar nombre y *texto Oracle* (el texto de reglas canónico que mantiene Scryfall,
+   no el impreso en la carta física). También importan sets, tipos, variantes de imagen y metadatos
+   del arte.
 
 2. **Las consultas no siempre son literales.**
-   Un usuario puede buscar por nombre exacto, por una frase del texto Oracle, por un concepto como
+   Un usuario puede buscar por nombre exacto, por una frase del *texto Oracle*, por un concepto como
    “board wipe” o “mana dork”, o por una idea visual como “cards with cats in the art”.
 
 3. **La búsqueda visual requiere otra infraestructura.**
@@ -56,7 +54,7 @@ vectoriales y un corpus de imágenes en disco.
 ### 3.2 Objetivos específicos
 
 - Sincronizar datos canónicos de cartas desde los *bulk exports* de Scryfall hacia una base local.
-- Soportar búsqueda por nombre y búsqueda léxica sobre texto Oracle.
+- Soportar búsqueda por nombre y búsqueda léxica sobre *texto Oracle*.
 - Soportar búsqueda semántica textual mediante vectores persistidos.
 - Construir un corpus local de imágenes útil para visualización y recuperación visual.
 - Soportar búsqueda de arte por texto y búsqueda imagen a imagen sobre ese corpus.
@@ -366,7 +364,7 @@ alcance atraviesa casi todas las rutas de recuperación expuestas por MCP, no so
 
 ### 10.1 Recuperación textual exacta
 
-Se usa para búsquedas por nombre y para coincidencias literales sobre texto Oracle. Es la línea base
+Se usa para búsquedas por nombre y para coincidencias literales sobre *texto Oracle*. Es la línea base
 del sistema y también la forma más precisa de consultar textos bien definidos.
 
 ### 10.2 Recuperación semántica textual
@@ -400,7 +398,7 @@ salida hacia notebooks, web y MCP.
 ## 11. Normalización semántica y jerga de MTG
 
 El dominio tiene vocabulario propio. Términos como “board wipe”, “mana dork” o “blink” no siempre
-aparecen literalmente en el texto Oracle, pero sí expresan conceptos relevantes para la búsqueda.
+aparecen literalmente en el *texto Oracle*, pero sí expresan conceptos relevantes para la búsqueda.
 
 Para mejorar la recuperación semántica textual, el sistema incorpora una capa de normalización
 curada para términos de alta confianza: la consulta original no se reemplaza, se enriquece, lo que
