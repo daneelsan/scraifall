@@ -160,7 +160,9 @@ expone una interfaz común al resto del sistema.
 
 La arquitectura no intenta resolver todo en una sola base o una sola interfaz. Usa el componente más
 conveniente para cada parte y centraliza la lógica de consulta en una capa de recuperación común, lo
-que evita duplicar reglas entre notebooks, web y MCP.
+que evita duplicar reglas entre notebooks, web y MCP. Ese diseño tiene un costo: mantener tres
+interfaces sobre la misma capa de recuperación obliga a cuidar la coherencia entre ellas cada vez
+que la capa cambia.
 
 ## 7. Ingesta y preparación de datos
 
@@ -205,7 +207,8 @@ SQLite concentra la representación estructurada del sistema:
 - índice FTS para búsqueda textual
 
 Se eligió SQLite por tres razones prácticas: es simple de operar, funciona bien en entorno local y
-alcanza para el tamaño actual del proyecto.
+alcanza para el tamaño actual del proyecto. A cambio, se renuncia a las capacidades de un motor
+orientado a despliegue distribuido, algo que esta demostración de curso no necesita.
 
 ### 8.2 ChromaDB para búsqueda semántica
 
@@ -447,29 +450,16 @@ o referencia por imagen subida.
 ### 12.3 MCP local para Codex
 
 La interfaz [MCP](https://modelcontextprotocol.io/introduction) convierte ScrAIFall en una
-superficie de herramientas para [Codex](https://developers.openai.com/codex/). En vez de hacer que
-el asistente inspeccione el repositorio o improvise consultas, le da acceso explícito a búsquedas
+superficie de herramientas para [Codex](https://developers.openai.com/codex/). Sin MCP, un asistente
+como Codex tendría dos alternativas pobres: inspeccionar archivos del repositorio e inferir cómo
+consultar los datos, o responder de forma ad hoc sin acceso directo a la capa de recuperación. Con
+MCP, el asistente ya no necesita deducir cómo buscar: llama directamente a herramientas de búsqueda
 de cartas, búsqueda semántica y recuperación visual.
 
 Desde el punto de vista arquitectónico, MCP cumple dos funciones: hace la demostración más trazable
 y separa la interfaz conversacional de los detalles internos de almacenamiento e indexado.
 
-## 13. MCP como interfaz arquitectónica
-
-La capa MCP merece una sección propia porque no es solo “otro cliente”. Cambia la forma en que un
-asistente interactúa con el sistema.
-
-### 13.1 Qué problema resuelve MCP aquí
-
-Sin MCP, un asistente como Codex tendría dos alternativas pobres:
-
-- inspeccionar archivos del repositorio e inferir cómo consultar los datos
-- responder de forma ad hoc sin acceso directo a la capa de recuperación
-
-Con MCP, ScrAIFall expone una superficie de herramientas pequeña, explícita y estable: el asistente
-ya no necesita deducir cómo buscar, puede llamar a las herramientas del sistema directamente.
-
-### 13.2 Modelo de transporte
+#### Modelo de transporte
 
 La implementación actual usa un servidor MCP local por `stdio`.
 
@@ -490,7 +480,7 @@ Usar `stdio` como transporte implica que:
 - el servidor corre en la misma máquina que el repositorio y los datos
 - no hay despliegue HTTP remoto en esta etapa
 
-### 13.3 Flujo lógico de una consulta MCP
+#### Flujo lógico de una consulta MCP
 
 ```mermaid
 flowchart TD
@@ -505,7 +495,7 @@ flowchart TD
     G --> I
 ```
 
-### 13.4 Superficie de herramientas
+#### Superficie de herramientas
 
 La interfaz MCP actual expone herramientas de solo lectura. Las más importantes son:
 
@@ -521,7 +511,7 @@ La decisión de mantener esta superficie pequeña es importante. Ayuda a que la 
 predecible y reduce la posibilidad de que la interfaz conversacional haga cosas fuera del alcance
 del proyecto.
 
-### 13.5 Por qué MCP es de solo lectura
+#### Por qué MCP es de solo lectura
 
 La capa MCP no sincroniza datos, no descarga imágenes y no reconstruye índices. Solo consulta el
 estado actual del sistema.
@@ -532,7 +522,7 @@ Esta restricción de solo lectura tiene tres ventajas:
 - mantiene trazabilidad entre consulta y estado local
 - separa con claridad la preparación del sistema y el uso del sistema
 
-### 13.6 Entrega de imágenes en MCP
+#### Entrega de imágenes en MCP
 
 MCP no devuelve binarios de imagen. Devuelve rutas locales absolutas a imágenes ya cacheadas.
 
@@ -542,14 +532,14 @@ Devolver rutas en vez de binarios encaja bien con el objetivo del proyecto:
 - reutiliza el caché visual ya existente
 - permite que Codex renderice imágenes locales en la misma máquina
 
-### 13.7 Valor para la presentación
+#### Valor para la presentación
 
 MCP vuelve la demostración más sólida por dos motivos. Primero, muestra el sistema como una
 arquitectura con interfaces bien definidas y no solo como una web local. Segundo, hace más visible
 la procedencia de las respuestas: qué herramienta se llamó, qué consulta efectiva se ejecutó y qué
 corpus intervino.
 
-## 14. Estado listo para consulta
+## 13. Estado listo para consulta
 
 El sistema distingue entre tener código implementado y tener estado local suficiente para consultar.
 Para responder una consulta no alcanza con que exista una función. También tienen que existir los
@@ -577,111 +567,76 @@ Por eso se mantienen señales explícitas para:
 Esta separación evita errores silenciosos y hace más simple explicar por qué una consulta puede o no
 puede ejecutarse en un momento dado.
 
-### 14.1 Estado listo como parte del diseño
+### 13.1 Estado listo como parte del diseño
 
 En este proyecto, el estado listo no es un detalle operativo secundario. Es parte de la
 arquitectura porque condiciona el comportamiento de todas las interfaces. La web y MCP, por
 ejemplo, no intentan “arreglar” el estado por detrás. Primero verifican si pueden consultar y, si
 no, bloquean y explican.
 
-## 15. Decisiones de diseño y compromisos
-
-### 15.1 SQLite en lugar de una base de datos más compleja
-
-SQLite alcanza para el tamaño actual del sistema, reduce fricción de instalación y simplifica la
-operación local. Para una demostración de curso, esas ventajas pesan más que las capacidades
-adicionales de una base orientada a despliegue distribuido.
-
-### 15.2 ChromaDB además de FTS
-
-FTS resuelve bien coincidencia léxica. No resuelve, en cambio, consultas por significado ni
-similitud entre imágenes. Por eso el sistema necesita una capa vectorial aparte.
-
-### 15.3 Imágenes fuera de la base de datos
-
-El objetivo no es centralizar todo en SQLite, sino separar tipos de datos: las imágenes son
-artefactos binarios, mientras que la base guarda solo estructura y metadatos. Esa separación hace el
-sistema más fácil de mantener y más liviano de mover.
-
-### 15.4 Universo visual restringido por sets
-
-La búsqueda visual trabaja sobre un corpus más caro de mantener que el textual. Acotarlo por sets
-permite controlar almacenamiento e indexado. También deja claro el alcance real de cada consulta.
-
-### 15.5 MCP local y de solo lectura
-
-En la demostración, MCP no administra el sistema: lo consulta. Esa distinción evita efectos
-secundarios durante una conversación y vuelve más confiable la trazabilidad de cada respuesta.
-
-### 15.6 Más de una interfaz sobre la misma capa base
-
-Mantener notebooks, web y MCP sobre una misma capa de recuperación tiene un costo. Obliga a cuidar
-la coherencia entre interfaces. A cambio, evita duplicar lógica y hace que el proyecto sea más
-fácil de explicar como sistema.
-
-## 16. Limitaciones actuales
+## 14. Limitaciones actuales
 
 El sistema funciona, pero tiene límites claros.
 
-### 16.1 No está pensado como producto final
+### 14.1 No está pensado como producto final
 
 La arquitectura prioriza operación local, trazabilidad y facilidad de demostración. No prioriza
 escala, multiusuario ni alta disponibilidad.
 
-### 16.2 La búsqueda visual depende del corpus local
+### 14.2 La búsqueda visual depende del corpus local
 
 Si un set no forma parte del universo de imágenes, sus cartas no aparecen en la búsqueda visual. No
 es un fallo del índice. Es una consecuencia directa del alcance elegido.
 
-### 16.3 La búsqueda semántica es aproximada
+### 14.3 La búsqueda semántica es aproximada
 
 Los vectores permiten recuperar por similitud, pero no garantizan coincidencias perfectas. Pueden
 aparecer falsos positivos o resultados solo parcialmente relevantes.
 
-### 16.4 El soporte de formatos de imagen es acotado
+### 14.4 El soporte de formatos de imagen es acotado
 
 Para la demostración se aceptan principalmente `JPEG` y `PNG`. Otros formatos, como `.heic`,
 quedan fuera por simplicidad y por evitar problemas de decodificación local.
 
-### 16.5 La cobertura visual no es uniforme
+### 14.5 La cobertura visual no es uniforme
 
 No todas las cartas que aparecen en resultados textuales tienen imágenes locales cacheadas. Cuando
 eso ocurre, la interfaz debe mostrarlo como ausencia de caché y no como error de búsqueda.
 
-### 16.6 La evaluación todavía es parcial
+### 14.6 La evaluación todavía es parcial
 
 El sistema ya permite comparación de consultas y mediciones básicas, pero aún no tiene una
 evaluación amplia y sistemática para todas las modalidades de recuperación.
 
-## 17. Trabajo futuro
+## 15. Trabajo futuro
 
 Las extensiones más razonables del proyecto se agrupan en cuatro líneas.
 
-### 17.1 Calidad de recuperación
+### 15.1 Calidad de recuperación
 
 - ampliar benchmarks de búsqueda textual y visual
 - analizar falsos positivos y falsos negativos con más sistematicidad
 - ajustar mejor umbrales como `min_score`
 
-### 17.2 Experiencia de uso
+### 15.2 Experiencia de uso
 
 - unificar mejor la experiencia entre búsqueda textual y visual
 - mejorar controles de modo, alcance y explicación
 - mostrar con más claridad por qué un resultado fue recuperado
 
-### 17.3 Corpus visual
+### 15.3 Corpus visual
 
 - ampliar la cantidad de sets cacheados
 - mejorar la administración del universo de imágenes por defecto
 - estudiar estrategias de indexado incremental más finas
 
-### 17.4 Interfaces y recuperación multimodal
+### 15.4 Interfaces y recuperación multimodal
 
 - comparar distintos modelos de embedding
 - explorar mejores representaciones textuales para cartas
 - extender MCP con más herramientas de diagnóstico y demostración
 
-## 18. Conclusión
+## 16. Conclusión
 
 ScrAIFall organiza un problema heterogéneo —texto estructurado, búsqueda semántica y recuperación
 visual— en una arquitectura relativamente simple de operar.
@@ -696,5 +651,5 @@ La base del sistema es una división clara de responsabilidades:
 
 El valor del proyecto no está solo en que cada pieza funcione por separado. Está en que esas piezas
 forman un sistema coherente: cada capa resuelve un problema propio (§5.2), el estado necesario para
-consultar es explícito (§14) y MCP expone esa misma coherencia sin sincronizar ni reconstruir nada
-por detrás (§13.5).
+consultar es explícito (§13) y MCP expone esa misma coherencia sin sincronizar ni reconstruir nada
+por detrás (§12.3).
