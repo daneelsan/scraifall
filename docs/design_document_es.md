@@ -11,10 +11,9 @@ El sistema reúne tres capacidades:
 - búsqueda semántica por concepto sobre índices vectoriales persistidos
 - búsqueda visual sobre un corpus local de imágenes cacheadas
 
-El proyecto está hecho para una demostración académica. No busca reemplazar a Scryfall. Tampoco
-busca resolver un caso de producción completo. Su valor está en la arquitectura. Combina una base
-estructurada, búsqueda vectorial, un corpus de imágenes acotado y varias interfaces locales sobre una
-misma capa de recuperación.
+El proyecto es una demostración académica, no un reemplazo de Scryfall ni un sistema listo para
+producción. Su valor está en cómo combina una base estructurada, búsqueda vectorial, un corpus de
+imágenes acotado y varias interfaces locales sobre una misma capa de recuperación.
 
 Este documento sirve como base para el reporte y para la presentación. Por eso se concentra en la
 arquitectura, en las decisiones de diseño y en los límites del sistema.
@@ -40,8 +39,8 @@ Aquí aparecen cuatro necesidades:
    imágenes ni las consultas de texto a imagen.
 
 4. **La demostración debe ser explicable.**
-   No alcanza con devolver resultados. El sistema debe poder mostrar qué consulta ejecutó, qué índice
-   usó y cuál fue el alcance real del corpus.
+   No alcanza con devolver resultados: el sistema debe mostrar qué consulta ejecutó, qué índice usó
+   y cuál fue el alcance real del corpus.
 
 El problema, entonces, no es solo indexar cartas. Es diseñar un sistema local que soporte
 recuperación léxica, semántica y visual sin perder trazabilidad ni control sobre el estado local.
@@ -87,8 +86,8 @@ vectoriales y un corpus de imágenes en disco.
 - Soporte amplio de formatos subidos por el usuario más allá de los necesarios para la demostración.
 - Ajuste fino de modelos o evaluación a escala de producción.
 
-En su estado actual, ScrAIFall debe entenderse como una demostración académica funcional. No es un
-producto final desplegado a gran escala.
+Estas exclusiones reflejan el mismo límite señalado en la introducción: ScrAIFall es una
+demostración académica funcional, no un producto final desplegado a gran escala.
 
 ## 5. Criterios de diseño
 
@@ -96,8 +95,8 @@ Las decisiones del proyecto siguen algunos criterios simples.
 
 ### 5.1 Operación local
 
-Una vez preparados los datos y los índices, las consultas deben ejecutarse localmente. Esto reduce
-la dependencia de red durante la demostración y hace el comportamiento más reproducible.
+Una vez preparados los datos y los índices, las consultas se ejecutan localmente, lo que reduce la
+dependencia de red durante la demostración y hace el comportamiento más reproducible.
 
 ### 5.2 Separación de responsabilidades
 
@@ -116,8 +115,8 @@ alguna pieza del estado local, el sistema debe decirlo de forma explícita.
 ### 5.4 Universo visual acotado
 
 El corpus textual cubre todas las cartas sincronizadas. El corpus de imágenes, en cambio, se
-restringe a un subconjunto definido por sets. Esa decisión mantiene bajo control el tamaño del
-sistema y deja claro el alcance real de la búsqueda visual.
+restringe a un subconjunto definido por sets, lo que mantiene bajo control el tamaño del sistema y
+deja claro el alcance real de la búsqueda visual.
 
 Para mantener la demostración coherente, la búsqueda de cartas expuesta por MCP también usa por
 defecto ese mismo universo guardado cuando no se especifica un alcance explícito. El corpus completo
@@ -162,8 +161,8 @@ expone una interfaz común al resto del sistema.
 ### 6.2 Idea arquitectónica principal
 
 La arquitectura no intenta resolver todo en una sola base o una sola interfaz. Usa el componente más
-conveniente para cada parte y luego centraliza la lógica de consulta en una capa de recuperación
-común. Eso evita duplicar reglas entre notebooks, web y MCP.
+conveniente para cada parte y centraliza la lógica de consulta en una capa de recuperación común, lo
+que evita duplicar reglas entre notebooks, web y MCP.
 
 ## 7. Ingesta y preparación de datos
 
@@ -192,8 +191,8 @@ proyecto. La normalización extrae y organiza:
 ### 7.2 Por qué se reemplaza el estado estructurado
 
 La sincronización trabaja como una reconstrucción controlada del estado estructurado. Ese enfoque es
-fácil de razonar. Evita desalineaciones entre ejecuciones. Además, funciona bien para una
-arquitectura basada en snapshots bulk y no en escritura transaccional incremental.
+fácil de razonar, evita desalineaciones entre ejecuciones y funciona bien para una arquitectura
+basada en snapshots bulk y no en escritura transaccional incremental.
 
 ## 8. Diseño de datos y almacenamiento
 
@@ -310,11 +309,11 @@ flowchart TD
 
 ### 9.1 Universo de imágenes
 
-No se descargan todas las imágenes posibles. El sistema define un **universo de imágenes** a partir
-de sets seleccionados. Solo ese subconjunto controla qué archivos se cachean y qué imágenes entran
-en la búsqueda visual.
+El sistema no descarga todas las imágenes posibles: define un **universo de imágenes** a partir de
+sets seleccionados. Solo ese subconjunto controla qué archivos se cachean y qué imágenes entran en
+la búsqueda visual.
 
-Esta restricción es intencional. Reduce almacenamiento, acorta tiempos de indexado y evita dar a
+Esta restricción es intencional: reduce almacenamiento, acorta tiempos de indexado y evita dar a
 entender que la búsqueda visual cubre más de lo que realmente cubre.
 
 ### 9.2 Variantes elegidas
@@ -404,7 +403,7 @@ El dominio tiene vocabulario propio. Términos como “board wipe”, “mana do
 aparecen literalmente en el texto Oracle, pero sí expresan conceptos relevantes para la búsqueda.
 
 Para mejorar la recuperación semántica textual, el sistema incorpora una capa de normalización
-curada para términos de alta confianza. La consulta original no se reemplaza. Se enriquece. Esto
+curada para términos de alta confianza: la consulta original no se reemplaza, se enriquece, lo que
 permite adaptar la búsqueda al lenguaje real del dominio sin cambiar el modelo base.
 
 El papel de esta capa no es “entender mejor Magic” en abstracto. Su función es reducir la distancia
@@ -454,8 +453,8 @@ superficie de herramientas para [Codex](https://developers.openai.com/codex/). E
 el asistente inspeccione el repositorio o improvise consultas, le da acceso explícito a búsquedas
 de cartas, búsqueda semántica y recuperación visual.
 
-Desde el punto de vista arquitectónico, MCP cumple dos funciones. Hace la demostración más trazable.
-También separa la interfaz conversacional de los detalles internos de almacenamiento e indexado.
+Desde el punto de vista arquitectónico, MCP cumple dos funciones: hace la demostración más trazable
+y separa la interfaz conversacional de los detalles internos de almacenamiento e indexado.
 
 ## 13. MCP como interfaz arquitectónica
 
@@ -469,8 +468,8 @@ Sin MCP, un asistente como Codex tendría dos alternativas pobres:
 - inspeccionar archivos del repositorio e inferir cómo consultar los datos
 - responder de forma ad hoc sin acceso directo a la capa de recuperación
 
-Con MCP, ScrAIFall expone una superficie de herramientas pequeña, explícita y estable. El asistente
-ya no necesita deducir cómo buscar. Puede llamar a herramientas del sistema directamente.
+Con MCP, ScrAIFall expone una superficie de herramientas pequeña, explícita y estable: el asistente
+ya no necesita deducir cómo buscar, puede llamar a las herramientas del sistema directamente.
 
 ### 13.2 Modelo de transporte
 
@@ -486,7 +485,7 @@ flowchart LR
     R --> F[data/images/]
 ```
 
-Eso implica que:
+Usar `stdio` como transporte implica que:
 
 - Codex lanza el servidor localmente
 - las llamadas viajan por entrada y salida estándar
@@ -529,7 +528,7 @@ del proyecto.
 La capa MCP no sincroniza datos, no descarga imágenes y no reconstruye índices. Solo consulta el
 estado actual del sistema.
 
-Esa restricción tiene tres ventajas:
+Esta restricción de solo lectura tiene tres ventajas:
 
 - evita efectos secundarios durante una conversación
 - mantiene trazabilidad entre consulta y estado local
@@ -539,7 +538,7 @@ Esa restricción tiene tres ventajas:
 
 MCP no devuelve binarios de imagen. Devuelve rutas locales absolutas a imágenes ya cacheadas.
 
-Esa decisión encaja bien con el objetivo del proyecto:
+Devolver rutas en vez de binarios encaja bien con el objetivo del proyecto:
 
 - mantiene la interfaz liviana
 - reutiliza el caché visual ya existente
@@ -602,9 +601,9 @@ similitud entre imágenes. Por eso el sistema necesita una capa vectorial aparte
 
 ### 15.3 Imágenes fuera de la base de datos
 
-El objetivo no es centralizar todo en SQLite, sino separar tipos de datos. Las imágenes son
-artefactos binarios. La base guarda estructura y metadatos. Esa división hace el sistema más fácil
-de mantener y más liviano de mover.
+El objetivo no es centralizar todo en SQLite, sino separar tipos de datos: las imágenes son
+artefactos binarios, mientras que la base guarda solo estructura y metadatos. Esa separación hace el
+sistema más fácil de mantener y más liviano de mover.
 
 ### 15.4 Universo visual restringido por sets
 
@@ -613,7 +612,7 @@ permite controlar almacenamiento e indexado. También deja claro el alcance real
 
 ### 15.5 MCP local y de solo lectura
 
-En la demostración, MCP no administra el sistema. Lo consulta. Esa restricción evita efectos
+En la demostración, MCP no administra el sistema: lo consulta. Esa distinción evita efectos
 secundarios durante una conversación y vuelve más confiable la trazabilidad de cada respuesta.
 
 ### 15.6 Más de una interfaz sobre la misma capa base
