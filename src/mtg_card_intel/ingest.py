@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import json
 import shutil
@@ -16,6 +17,9 @@ from .index_state import mark_text_index_stale
 from .normalize import build_search_text
 from .storage import SQLiteStore
 from .types import ImageCacheReport, ImageCacheSummary, SyncReport
+
+DEFAULT_IMAGE_CACHE_WORKERS = 8
+DEFAULT_IMAGE_CACHE_COMMIT_BATCH_SIZE = 100
 
 
 def utcnow_iso() -> str:
@@ -518,6 +522,8 @@ def _cache_images_impl(
     verbose: bool,
     settings: Settings,
     set_codes: list[str] | None,
+    max_workers: int,
+    commit_batch_size: int,
 ) -> ImageCacheReport:
     """Download one image variant into the local cache and return its summary."""
 
@@ -538,54 +544,75 @@ def _cache_images_impl(
     skipped = 0
     failed = 0
     total = len(rows)
-    for index, row in enumerate(rows, start=1):
+    batch_size = max(1, int(commit_batch_size))
+
+    def _persist_batches(
+        downloaded_updates: list[tuple[str, str, str, str]],
+        failed_updates: list[tuple[str, str]],
+    ) -> None:
+        if downloaded_updates:
+            store.mark_images_downloaded_bulk(downloaded_updates)
+            downloaded_updates.clear()
+        if failed_updates:
+            store.mark_images_failed_bulk(failed_updates)
+            failed_updates.clear()
+
+    def _process_image_row(row: dict[str, Any]) -> tuple[str, str, str | None, str | None]:
         remote_url = row["remote_url"]
         if not remote_url:
-            store.mark_image_failed(row["image_id"], status=row["status"] or "missing")
-            failed += 1
-            if verbose and (index == 1 or index % 25 == 0 or index == total):
-                _log(
-                    verbose,
-                    f"Processed {index}/{total} images: downloaded={downloaded}, skipped={skipped}, failed={failed}",
-                )
-            continue
+            return ("failed", row["image_id"], None, row["status"] or "missing")
+
         existing_local_path = _repair_legacy_cached_image(row)
         local_path = _target_image_path(settings, row, remote_url)
         if existing_local_path and Path(existing_local_path).exists() and not local_path.exists():
             local_path.parent.mkdir(parents=True, exist_ok=True)
             Path(existing_local_path).rename(local_path)
         if only_missing and local_path.exists():
-            store.mark_image_downloaded(
-                row["image_id"],
-                local_path=str(local_path),
-                status="downloaded",
-                downloaded_at=utcnow_iso(),
-            )
-            skipped += 1
+            return ("skipped", row["image_id"], str(local_path), "downloaded")
+
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            _download_binary(remote_url, local_path, settings)
+            return ("downloaded", row["image_id"], str(local_path), "downloaded")
+        except Exception:
+            return ("failed", row["image_id"], None, "failed")
+
+    row_dicts = [dict(row) for row in rows]
+    downloaded_updates: list[tuple[str, str, str, str]] = []
+    failed_updates: list[tuple[str, str]] = []
+
+    effective_workers = max(1, int(max_workers))
+    if effective_workers == 1:
+        processed_results = map(_process_image_row, row_dicts)
+    else:
+        executor = ThreadPoolExecutor(max_workers=effective_workers)
+        processed_results = executor.map(_process_image_row, row_dicts)
+
+    try:
+        for index, (result_kind, image_id, local_path, status) in enumerate(processed_results, start=1):
+            if result_kind == "downloaded":
+                downloaded += 1
+                downloaded_updates.append((str(local_path), str(status), utcnow_iso(), image_id))
+            elif result_kind == "skipped":
+                skipped += 1
+                downloaded_updates.append((str(local_path), str(status), utcnow_iso(), image_id))
+            else:
+                failed += 1
+                failed_updates.append((str(status), image_id))
+
+            if len(downloaded_updates) + len(failed_updates) >= batch_size:
+                _persist_batches(downloaded_updates, failed_updates)
+
             if verbose and (index == 1 or index % 25 == 0 or index == total):
                 _log(
                     verbose,
                     f"Processed {index}/{total} images: downloaded={downloaded}, skipped={skipped}, failed={failed}",
                 )
-            continue
-        try:
-            _download_binary(remote_url, local_path, settings)
-            store.mark_image_downloaded(
-                row["image_id"],
-                local_path=str(local_path),
-                status="downloaded",
-                downloaded_at=utcnow_iso(),
-            )
-            downloaded += 1
-        except Exception:
-            store.mark_image_failed(row["image_id"], status="failed")
-            failed += 1
+    finally:
+        if effective_workers != 1:
+            executor.shutdown(wait=True)
 
-        if verbose and (index == 1 or index % 25 == 0 or index == total):
-            _log(
-                verbose,
-                f"Processed {index}/{total} images: downloaded={downloaded}, skipped={skipped}, failed={failed}",
-            )
+    _persist_batches(downloaded_updates, failed_updates)
 
     _log(
         verbose,
@@ -608,6 +635,8 @@ def cache_images(
     verbose: bool = True,
     set_codes: Iterable[str] | None = None,
     settings: Settings | None = None,
+    max_workers: int = DEFAULT_IMAGE_CACHE_WORKERS,
+    commit_batch_size: int = DEFAULT_IMAGE_CACHE_COMMIT_BATCH_SIZE,
 ) -> ImageCacheReport:
     """Download referenced card images into the local on-disk cache.
 
@@ -618,6 +647,8 @@ def cache_images(
         verbose: Whether to print progress messages.
         set_codes: Optional set-code subset for the image corpus workflow.
         settings: Optional runtime settings override.
+        max_workers: Maximum concurrent download workers.
+        commit_batch_size: Number of SQLite image-status updates to commit per batch.
 
     Returns:
         An ``ImageCacheReport`` summarizing the cache run.
@@ -645,6 +676,8 @@ def cache_images(
             verbose=verbose,
             settings=settings,
             set_codes=normalized_set_codes,
+            max_workers=max_workers,
+            commit_batch_size=commit_batch_size,
         )
         store.finish_image_cache_run(
             run_id,
@@ -677,6 +710,8 @@ def cache_image_corpus(
     only_missing: bool = True,
     verbose: bool = True,
     settings: Settings | None = None,
+    max_workers: int = DEFAULT_IMAGE_CACHE_WORKERS,
+    commit_batch_size: int = DEFAULT_IMAGE_CACHE_COMMIT_BATCH_SIZE,
 ) -> dict[str, ImageCacheReport]:
     """Build a persistent image corpus for the selected sets and image versions."""
 
@@ -722,6 +757,8 @@ def cache_image_corpus(
                 verbose=verbose,
                 settings=settings,
                 set_codes=normalized_set_codes,
+                max_workers=max_workers,
+                commit_batch_size=commit_batch_size,
             )
             reports[image_version] = report
             requested_total += report.requested

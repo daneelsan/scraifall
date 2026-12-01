@@ -10,6 +10,8 @@ from .config import get_settings, persist_default_image_sets
 from .embeddings import get_embedding_runtime_status, get_image_embedding_runtime_status
 from .index_state import read_text_index_state
 from .ingest import (
+    DEFAULT_IMAGE_CACHE_COMMIT_BATCH_SIZE,
+    DEFAULT_IMAGE_CACHE_WORKERS,
     cache_image_corpus,
     cache_images,
     get_image_cache_summary,
@@ -381,6 +383,8 @@ def _handle_cache_images(args: argparse.Namespace) -> int:
             set_codes=set_codes,
             only_missing=True,
             verbose=verbose,
+            max_workers=args.workers,
+            commit_batch_size=args.commit_batch_size,
         )
         for image_version, image_report in image_reports.items():
             print(
@@ -398,6 +402,8 @@ def _handle_cache_images(args: argparse.Namespace) -> int:
             only_missing=True,
             verbose=verbose,
             set_codes=set_codes,
+            max_workers=args.workers,
+            commit_batch_size=args.commit_batch_size,
         )
         print(
             f"[scraifall] Image cache complete: downloaded={image_report.downloaded}, "
@@ -501,6 +507,8 @@ def _handle_setup_image_search(args: argparse.Namespace) -> int:
         set_codes=set_codes,
         only_missing=True,
         verbose=verbose,
+        max_workers=args.workers,
+        commit_batch_size=args.commit_batch_size,
     )
     for image_version, image_report in image_reports.items():
         print(
@@ -604,6 +612,18 @@ def _build_parser_cache_images(subparsers) -> None:
         action="store_true",
         help="Cache both normal and art_crop variants for the selected set scope.",
     )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=DEFAULT_IMAGE_CACHE_WORKERS,
+        help="Maximum concurrent image-download workers.",
+    )
+    parser.add_argument(
+        "--commit-batch-size",
+        type=int,
+        default=DEFAULT_IMAGE_CACHE_COMMIT_BATCH_SIZE,
+        help="Number of image-status updates to commit to SQLite per batch.",
+    )
     parser.add_argument("--quiet", action="store_true", help="Reduce progress logging.")
     parser.set_defaults(handler=_handle_cache_images)
 
@@ -704,6 +724,18 @@ def _build_parser_setup(subparsers) -> None:
         "--skip-sync",
         action="store_true",
         help="Skip SQLite sync and reuse the existing local database.",
+    )
+    image_parser.add_argument(
+        "--workers",
+        type=int,
+        default=DEFAULT_IMAGE_CACHE_WORKERS,
+        help="Maximum concurrent image-download workers during corpus build.",
+    )
+    image_parser.add_argument(
+        "--commit-batch-size",
+        type=int,
+        default=DEFAULT_IMAGE_CACHE_COMMIT_BATCH_SIZE,
+        help="Number of image-status updates to commit to SQLite per batch.",
     )
     image_parser.add_argument("--quiet", action="store_true", help="Reduce progress logging.")
     image_parser.set_defaults(handler=_handle_setup_image_search)

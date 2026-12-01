@@ -83,6 +83,8 @@ class CliTests(unittest.TestCase):
             only_missing=True,
             verbose=True,
             set_codes=["lea", "dom"],
+            max_workers=8,
+            commit_batch_size=100,
         )
         cache_status_mock.assert_called_once_with(["lea", "dom"])
 
@@ -103,6 +105,8 @@ class CliTests(unittest.TestCase):
             set_codes=["lea", "dom"],
             only_missing=True,
             verbose=True,
+            max_workers=8,
+            commit_batch_size=100,
         )
         cache_status_mock.assert_called_once_with(["lea", "dom"])
 
@@ -299,6 +303,8 @@ class CliTests(unittest.TestCase):
             set_codes=["lea", "dom"],
             only_missing=True,
             verbose=True,
+            max_workers=8,
+            commit_batch_size=100,
         )
         rebuild_image_mock.assert_not_called()
         ensure_image_mock.assert_called_once_with(

@@ -820,6 +820,36 @@ class SQLiteStore:
             conn.execute("UPDATE images SET status = ? WHERE image_id = ?", (status, image_id))
             conn.commit()
 
+    def mark_images_downloaded_bulk(
+        self,
+        rows: Iterable[tuple[str, str, str, str]],
+    ) -> None:
+        """Persist many downloaded-image updates in one transaction."""
+
+        materialized = list(rows)
+        if not materialized:
+            return
+        with connect(self.db_path) as conn:
+            conn.executemany(
+                "UPDATE images SET local_path = ?, status = ?, downloaded_at = ? WHERE image_id = ?",
+                materialized,
+            )
+            conn.commit()
+
+    def mark_images_failed_bulk(self, rows: Iterable[tuple[str, str]]) -> None:
+        """Persist many failed-image updates in one transaction."""
+
+        materialized = list(rows)
+        if not materialized:
+            return
+        with connect(self.db_path) as conn:
+            conn.executemany(
+                "UPDATE images SET status = ? WHERE image_id = ?",
+                materialized,
+            )
+            conn.commit()
+            conn.commit()
+
     def upsert_tags(self, tag_type: str, tag_rows: Iterable[tuple[str, str, str]]) -> int:
         """Insert or replace art or oracle tag rows for existing cards."""
 
