@@ -131,6 +131,14 @@ CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
     search_text,
     content=''
 );
+
+CREATE INDEX IF NOT EXISTS idx_cards_set_code ON cards(set_code);
+CREATE INDEX IF NOT EXISTS idx_cards_oracle_id_release ON cards(oracle_id, released_at, name, scryfall_id);
+CREATE INDEX IF NOT EXISTS idx_images_cached_card_lookup
+    ON images(card_id, image_version, face_index, image_id)
+    WHERE status = 'downloaded'
+      AND local_path IS NOT NULL
+      AND local_path != '';
 """
 
 
@@ -938,7 +946,11 @@ def lexical_score(rank: float | None) -> float:
 
 
 def build_filter_sql(filters: dict[str, Any] | None) -> tuple[str, list[Any]]:
-    """Translate structured filter arguments into a SQL WHERE clause."""
+    """Translate structured filter arguments into a SQL WHERE clause.
+
+    The ``has_image`` filter means a card has at least one cached local image row in the
+    ``images`` table, not merely that upstream card metadata advertises image availability.
+    """
 
     if not filters:
         return "", []
@@ -989,8 +1001,17 @@ def build_filter_sql(filters: dict[str, Any] | None) -> tuple[str, list[Any]]:
         params.append(f'%"{legality_format}": "legal"%')
 
     if filters.get("has_image") is not None:
-        clauses.append("AND has_image = ?")
-        params.append(int(bool(filters["has_image"])))
+        has_cached_image = bool(filters["has_image"])
+        image_exists_sql = (
+            "EXISTS ("
+            "SELECT 1 FROM images "
+            "WHERE images.card_id = cards.scryfall_id "
+            "AND images.status = 'downloaded' "
+            "AND images.local_path IS NOT NULL "
+            "AND images.local_path != ''"
+            ")"
+        )
+        clauses.append(f"AND {image_exists_sql}" if has_cached_image else f"AND NOT {image_exists_sql}")
 
     if keywords := filters.get("keywords"):
         for keyword in keywords:

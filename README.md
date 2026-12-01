@@ -739,6 +739,8 @@ results = find_cards(
 )
 ```
 
+Here, `has_image=True` means the card has at least one cached local image in the ScrAIFall image cache.
+
 Name-only search:
 
 ```python

@@ -204,7 +204,7 @@ Behavior:
 - supports a small structured filter layer for printed colors, color identity, and mana value
 - defaults to the saved image universe when `set_codes` is omitted
 - supports `all_sets=True` as an explicit escape hatch for the full synced card corpus
-- preserves set filtering and image-only filtering
+- preserves set filtering and cached-local-image filtering
 - blocks semantic search when the text index is missing or stale
 
 Filter semantics:
@@ -212,6 +212,7 @@ Filter semantics:
 - `colors` means the card's printed colors
 - `color_identity` means Commander-style color identity
 - `mana_value*` is the public MCP vocabulary and maps to the existing internal mana-value filters
+- `has_image_only=True` means the card must have at least one cached local image in the ScrAIFall image cache
 - valid color values are `W`, `U`, `B`, `R`, and `G`
 - `mana_value` is exact-match, while `mana_value_min` and `mana_value_max` define a range
 

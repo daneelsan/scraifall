@@ -484,15 +484,31 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
             top_k=controls.top_k,
             set_codes=set_codes,
         )
+        if controls.has_image_only:
+            semantic_kwargs["has_image"] = True
         if controls.normalize_mtg_lingo:
             semantic_kwargs["normalize_mtg_lingo"] = True
         if controls.semantic_min_score is not None:
             semantic_kwargs["min_score"] = controls.semantic_min_score
         matches = find_cards(**semantic_kwargs)
     elif has_oracle_query:
-        matches = find_cards(oracle=controls.oracle, top_k=controls.top_k, set_codes=set_codes)
+        oracle_kwargs: dict[str, Any] = dict(
+            oracle=controls.oracle,
+            top_k=controls.top_k,
+            set_codes=set_codes,
+        )
+        if controls.has_image_only:
+            oracle_kwargs["has_image"] = True
+        matches = find_cards(**oracle_kwargs)
     else:
-        matches = find_cards(name=controls.name, top_k=controls.top_k, set_codes=set_codes)
+        name_kwargs: dict[str, Any] = dict(
+            name=controls.name,
+            top_k=controls.top_k,
+            set_codes=set_codes,
+        )
+        if controls.has_image_only:
+            name_kwargs["has_image"] = True
+        matches = find_cards(**name_kwargs)
     matches = _filter_matches(matches, has_image_only=controls.has_image_only)
     if matches:
         return matches, None
@@ -540,7 +556,7 @@ def _build_example_call(controls: SearchControls) -> str:
     if controls.semantic and controls.query_mode == "semantic" and controls.normalize_mtg_lingo:
         call_parts.append("normalize_mtg_lingo=True")
     if controls.has_image_only:
-        notes.append("web filter: cached local image required")
+        call_parts.append("has_image=True")
     if controls.fuzzy_name and controls.query_mode == "name" and controls.name:
         notes.append("web fallback: fuzzy_name=True")
     preview = "find_cards(" + ", ".join(call_parts) + ")"

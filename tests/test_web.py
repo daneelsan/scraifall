@@ -631,6 +631,36 @@ class WebAppTests(unittest.TestCase):
         )
         self.assertIn("Rules text: exact words from the card's Oracle text.", text)
 
+    def test_search_page_passes_cached_image_filter_into_oracle_retrieval(self):
+        oracle_match = CardMatch(
+            card=self.store.fetch_card_by_id("bolt"),
+            score=1.0,
+            mode="oracle",
+            explanation="Exact Oracle text match.",
+        )
+
+        with patch(
+            "mtg_card_intel.web.app.find_cards",
+            return_value=[oracle_match],
+        ) as find_cards_mock:
+            response = self.client.get(
+                "/search",
+                params={
+                    "query_mode": "oracle",
+                    "query": "destroy target creature",
+                    "top_k": 5,
+                    "has_image_only": "1",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        find_cards_mock.assert_called_once_with(
+            oracle="destroy target creature",
+            top_k=5,
+            set_codes=[],
+            has_image=True,
+        )
+
     def test_search_page_supports_semantic_query(self):
         mark_text_index_fresh(
             provider="fake",
