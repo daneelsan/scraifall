@@ -523,6 +523,11 @@ de cartas, búsqueda semántica y recuperación visual.
 Desde el punto de vista arquitectónico, MCP cumple dos funciones: hace la demostración más trazable
 y separa la interfaz conversacional de los detalles internos de almacenamiento e indexado.
 
+En la versión actual, ese rol creció un poco más. MCP no solo expone herramientas: también lleva
+parte de la intención de presentación del sistema. Esto importa porque un chat externo a este
+repositorio no conoce las instrucciones locales del proyecto. Por eso, ciertas señales que antes
+podían vivir solo en documentación o en `AGENTS.md` ahora viajan dentro de la propia respuesta MCP.
+
 #### Modelo de transporte
 
 La implementación actual usa un servidor MCP local por `stdio`.
@@ -559,21 +564,89 @@ flowchart TD
     G --> I
 ```
 
+Ese flujo general describe la forma de una llamada MCP. Para la presentación también conviene tener
+un ejemplo concreto de extremo a extremo. El siguiente diagrama muestra qué pasa cuando Codex usa
+ScrAIFall para una búsqueda visual y luego renderiza imágenes locales en la respuesta.
+
+```mermaid
+sequenceDiagram
+    participant U as Usuario
+    participant C as Codex
+    participant M as ScrAIFall MCP
+    participant R as Capa de recuperación
+    participant V as Índice visual
+    participant F as Caché de imágenes
+
+    U->>C: Prompt en lenguaje natural
+    C->>M: search_art(query="cats in the art", ...)
+    M->>M: validar inputs y chequear readiness
+    M->>R: find_cards_by_image_query(...)
+    R->>V: consultar embeddings visuales
+    R->>F: resolver imágenes locales cacheadas
+    R-->>M: resultados normalizados
+    M-->>C: results + query_info + universe_info + presentation_guidance
+    C-->>U: imágenes renderizadas + procedencia
+```
+
+Este ejemplo es útil porque concentra casi todas las decisiones de diseño de la capa MCP: uso de
+herramientas explícitas, chequeo de estado antes de consultar, reutilización del backend compartido,
+entrega de rutas locales y presentación trazable de la respuesta.
+
 #### Superficie de herramientas
 
 La interfaz MCP actual expone herramientas de solo lectura. Las más importantes son:
 
-- búsqueda de cartas por nombre, Oracle o semántica
-- filtrado estructurado por color, identidad de color y valor de maná sobre búsqueda de cartas,
-  arte y similitud
-- búsqueda de arte por texto
-- búsqueda de arte similar a partir de una carta o una imagen local
-- obtención de imágenes cacheadas de una carta
-- consulta del estado del sistema para demostraciones
+- `search_cards`: búsqueda de cartas por nombre, Oracle o semántica
+- `search_art`: búsqueda de arte por texto sobre el corpus visual local
+- `find_similar_art_from_card`: búsqueda visual a partir de una carta ya conocida
+- `find_similar_art_from_path`: búsqueda visual a partir de una imagen local del usuario
+- `get_card_image`: obtención de imágenes cacheadas de una carta
+- `get_system_status`: consulta compacta del estado local para demostraciones y chequeos previos
+
+Además, la superficie MCP actual acepta un conjunto pequeño de filtros estructurados:
+
+- `colors`: colores impresos de la carta
+- `color_identity`: identidad de color estilo Commander
+- `mana_value`, `mana_value_min`, `mana_value_max`: filtros de valor de maná
+
+Estos filtros se aplican no solo a `search_cards`, sino también a las rutas visuales principales.
+Eso permite hacer consultas más controladas sin convertir MCP en una API general demasiado amplia.
 
 La decisión de mantener esta superficie pequeña es importante. Ayuda a que la demostración sea
 predecible y reduce la posibilidad de que la interfaz conversacional haga cosas fuera del alcance
 del proyecto.
+
+#### Contrato de respuesta y procedencia
+
+Las respuestas MCP ya no devuelven solo una lista de resultados. En la versión actual, las rutas de
+búsqueda comparten una estructura estable con cuatro piezas principales:
+
+- `results`: resultados normalizados de cartas o imágenes
+- `query_info`: consulta efectiva que realmente se ejecutó
+- `universe_info`: alcance efectivo del corpus o universo visual usado
+- `status` y `message`: estado listo, bloqueado o vacío, con explicación breve
+
+Esta decisión cumple dos objetivos. Primero, evita que el cliente tenga que reconstruir por su
+cuenta qué pasó. Segundo, vuelve más fácil mostrar procedencia completa en una demostración:
+
+- herramienta MCP invocada
+- llamada Python del backend
+- base de recuperación usada
+- consulta original y consulta normalizada, cuando hubo normalización semántica
+- alcance efectivo y filtros efectivos
+
+En otras palabras, la trazabilidad ya no depende solo del texto que redacta el asistente. Pasa a
+ser parte del contrato de la interfaz.
+
+#### Guía de presentación embebida
+
+Las respuestas de búsqueda incluyen también un bloque `presentation_guidance`. Ese bloque resume cómo
+conviene presentar los resultados fuera del repositorio: lista textual, salida centrada en imágenes,
+resumen de estado o refinamientos de presentación útiles para el demo.
+
+Esto resuelve un problema práctico de arquitectura. Un cliente como Codex puede usar ScrAIFall en un
+chat que no conoce los documentos internos del proyecto. Si la guía de presentación viaja en la
+respuesta, la forma recomendada de mostrar resultados no depende de contexto oculto.
 
 #### Por qué MCP es de solo lectura
 
@@ -596,12 +669,32 @@ Devolver rutas en vez de binarios encaja bien con el objetivo del proyecto:
 - reutiliza el caché visual ya existente
 - permite que Codex renderice imágenes locales en la misma máquina
 
+Por defecto, las herramientas visuales prefieren trabajar sobre el universo de imágenes guardado en
+la configuración local. Esa misma decisión también afecta `search_cards` cuando no se explicita
+`set_codes`: en MCP, el comportamiento por defecto prioriza el universo visual preparado para la
+demostración y no todo el corpus sincronizado. El corpus textual completo sigue disponible, pero como
+pedido explícito.
+
+Ese detalle puede parecer menor, pero cambia el comportamiento del sistema: el alcance por defecto
+deja de ser “todo lo que existe en SQLite” y pasa a ser “lo que esta máquina tiene preparado para el
+demo”.
+
 #### Valor para la presentación
 
 MCP vuelve la demostración más sólida por dos motivos. Primero, muestra el sistema como una
 arquitectura con interfaces bien definidas y no solo como una web local. Segundo, hace más visible
 la procedencia de las respuestas: qué herramienta se llamó, qué consulta efectiva se ejecutó y qué
 corpus intervino.
+
+En la práctica, el flujo recomendado para una demostración con Codex hoy es:
+
+1. llamar primero a `get_system_status`
+2. verificar si texto, universo visual e índice visual están listos
+3. ejecutar una consulta MCP apropiada para ese estado
+4. mostrar resultados junto con procedencia y alcance efectivo
+
+Esto hace que la demostración sea más robusta. Cuando algo falta, el sistema bloquea y explica en
+lugar de improvisar una respuesta como si el estado local estuviera completo.
 
 ## 13. Estado listo para consulta
 
