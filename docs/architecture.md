@@ -444,7 +444,7 @@ It supports structured usage like:
 - `find_cards(semantic="blink creatures", normalize_mtg_lingo=True)`
 - `find_cards(colors=["B"], mv=3)`
 
-For semantic queries only, the backend now has an optional **MTG lingo normalization layer**. This layer is query-side and data-driven: it detects enabled community gameplay terms such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`, then rewrites the semantic query into a more MTG-aware phrasing before embedding. It does not modify `name` lookup or literal `oracle` lookup, and the web layer exposes it as an opt-in semantic-only control with a small query-interpretation panel.
+For semantic queries only, the backend now has an optional **MTG lingo normalization layer**. This layer is data-driven: it detects enabled community gameplay terms such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`, then rewrites the semantic query into a more MTG-aware phrasing before embedding. In addition, it can run a small Oracle-text lexical expansion pass from the detected concepts and boost cards that match those expansions directly. It does not modify `name` lookup or literal `oracle` lookup, and the web layer exposes it as an opt-in semantic-only control with a small query-interpretation panel.
 
 ### Retrieval dispatch flow
 
@@ -454,8 +454,11 @@ flowchart TD
     B -- name --> C[by_name]
     B -- oracle --> D[by_oracle_text]
     B -- semantic --> E[optional lingo normalization]
-    E --> F[by_text_semantics]
-    B -- filters only --> G[by_filters]
+    E --> F[semantic embedding query]
+    E --> G[Oracle-text lexical expansion pass]
+    F --> H[merge and rerank]
+    G --> H
+    B -- filters only --> I[by_filters]
 ```
 
 ### MTG lingo normalization
@@ -465,9 +468,60 @@ The lingo layer is intentionally modest in this first milestone:
 - it is **opt-in** via `normalize_mtg_lingo=True`
 - it only affects `semantic=` queries
 - it preserves the original query and produces a normalized semantic query for debugging
-- it keeps lexical expansions for evaluation, but does not inject them into live retrieval yet
+- it keeps a curated list of lexical expansions per concept
+- it uses those expansions in a small Oracle-text lexical pass to boost semantically relevant cards
+- for some high-confidence concepts such as `mass_removal`, it can apply a stronger concept-specific rerank floor so obvious wipe cards are promoted above weak semantic-only neighbors
 
-This makes the feature easy to test in notebooks without changing existing name/oracle behavior.
+This keeps the feature easy to test in notebooks without changing existing name/oracle behavior, while making high-value MTG slang such as `board wipe` or `blink` less dependent on the embedding model alone.
+
+### What happens to a semantic query with lingo enabled
+
+The important detail is that the system does **not** replace semantic retrieval with rules. It runs a
+small domain-specific assist layer before and after the normal semantic search.
+
+```mermaid
+flowchart TD
+    A[User semantic query\n"board wipe"] --> B[normalize_mtg_query]
+    B --> C{Known enabled\nMTG lingo?}
+    C -- no --> D[Use original query as semantic query]
+    C -- yes --> E[Detect concept\nmass_removal]
+    E --> F[Build normalized semantic query\n"board wipe; concepts: remove many permanents or clear the battlefield, especially creatures"]
+    E --> G[Collect lexical expansions\n"destroy all creatures"\n"all creatures"\n"each creature"]
+    D --> H[Embed semantic query]
+    F --> H
+    H --> I[Vector search in text index]
+    G --> J[Scoped Oracle-text FTS lookups]
+    I --> K[Merge candidates by oracle_id]
+    J --> K
+    K --> L[Heuristic rerank\nsemantic score + lexical boosts + concept strength]
+    L --> M[Return top-k grouped cards\nwith explanation and provenance]
+```
+
+In pseudocode, the path is roughly:
+
+```text
+if query mode is not semantic:
+    do the normal name/oracle/filter path
+
+normalized = normalize_mtg_query(query) if normalize_mtg_lingo else passthrough
+semantic_query = normalized.semantic_query
+
+semantic_candidates = vector_search(semantic_query)
+
+if normalized detected concepts with lexical expansions:
+    lexical_candidates = oracle_text_search(each expansion)
+    merged = merge_by_oracle_id(semantic_candidates, lexical_candidates)
+    reranked = boost_cards_with_lexical_hits(merged, concept_strength)
+else:
+    reranked = semantic_candidates
+
+return top_k(reranked)
+```
+
+This is why `normalize_mtg_lingo=True` helps most on queries such as `board wipe`, `mana dork`, or
+`blink creatures`. The semantic index still does the main retrieval work, but the lingo layer gives
+it a more MTG-shaped query and a small lexical correction path when the community term maps cleanly
+to Oracle wording.
 
 ### Deduplication
 

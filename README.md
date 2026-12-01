@@ -685,7 +685,12 @@ print(fuzzy.name)
 
 General retrieval entrypoint. It uses a structured keyword-argument style for notebooks and programmatic use. Supported retrieval routes are `name`, literal Oracle text, semantic Oracle text, and structured `filters`.
 
-For semantic queries, the project now also supports an **optional MTG lingo normalization layer**. This is designed for community gameplay vocabulary such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`. It is **query-side only**: it rewrites the semantic query before embedding, does not change `name` search or literal `oracle` search, and is exposed in the web UI as an opt-in `Interpret MTG slang` control on `/search`.
+For semantic queries, the project now also supports an **optional MTG lingo normalization layer**. This is designed for community gameplay vocabulary such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`. When enabled, it does two things:
+
+- rewrites the semantic query before embedding
+- runs a small Oracle-text lexical expansion pass from the detected MTG concepts and boosts cards that match those expansions
+
+This keeps `name` search and literal `oracle` search unchanged, and is exposed in the web UI as an opt-in `Interpret MTG slang` control on `/search`.
 
 Structured Oracle-text search:
 
@@ -726,6 +731,8 @@ results = find_cards(
 ```
 
 This works best for **actual MTG vocabulary queries** such as `blink creatures` or `good mana dorks`. It is less useful for broad natural-language paraphrases such as `kill any monster`, which are still mostly testing the baseline semantic model rather than the lingo layer itself.
+
+Internally, this is now a small **hybrid heuristic** rather than query rewriting alone: semantic retrieval remains the base signal, and matching Oracle-text lexical expansions such as `destroy all creatures` or `draw a card, then discard` can promote cards that better reflect the MTG concept. For some high-confidence concepts such as `board wipe`, the reranker also applies a stronger concept-specific floor so obvious mass-removal cards do not lose to weak semantic neighbors.
 
 Structured filter-only search:
 

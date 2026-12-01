@@ -410,6 +410,70 @@ permite adaptar la búsqueda al lenguaje real del dominio sin cambiar el modelo 
 El papel de esta capa no es “entender mejor Magic” en abstracto. Su función es reducir la distancia
 entre la forma en que habla la comunidad y la representación que entra al índice semántico.
 
+En la versión actual, esta capa ya no se limita a reescribir la consulta antes del embedding.
+También ejecuta un pase léxico pequeño sobre *texto Oracle* usando expansiones curadas del concepto
+detectado. Por ejemplo, una consulta como “board wipe” puede activar expresiones como “destroy all
+creatures”, “all creatures” o “each creature”. Luego, el sistema mezcla la señal semántica con ese
+apoyo léxico y reordena los candidatos.
+
+Esta decisión es deliberadamente heurística. No busca reemplazar la recuperación semántica por reglas.
+Busca corregir un problema concreto del dominio: hay términos de comunidad que el modelo base no siempre
+mapea bien, aunque sí existan frases Oracle muy cercanas que conviene aprovechar.
+
+En algunos conceptos de alta confianza, como la eliminación masiva, el reordenamiento también puede
+aplicar un piso más fuerte. La idea es simple: si una carta tiene texto Oracle claramente alineado con
+un “board wipe”, no debería quedar detrás de vecinos semánticos débiles solo por ruido del embedding.
+
+### 11.1 Qué pasa con una consulta semántica cuando hay jerga
+
+Cuando esta opción está activa, la consulta pasa por una etapa adicional antes de entrar al índice
+vectorial. Esa etapa detecta jerga conocida, construye una formulación semántica más explícita y,
+si corresponde, agrega un apoyo léxico pequeño sobre *texto Oracle*.
+
+```mermaid
+flowchart TD
+    A[Consulta semántica del usuario\n"board wipe"] --> B[normalize_mtg_query]
+    B --> C{¿Hay jerga\nMTG habilitada?}
+    C -- no --> D[Usar la consulta original\ncomo consulta semántica]
+    C -- sí --> E[Detectar concepto\nmass_removal]
+    E --> F[Construir consulta semántica normalizada\n"board wipe; concepts: remove many permanents or clear the battlefield, especially creatures"]
+    E --> G[Generar expansiones léxicas\n"destroy all creatures"\n"all creatures"\n"each creature"]
+    D --> H[Embeddings de la consulta]
+    F --> H
+    H --> I[Búsqueda vectorial en el índice textual]
+    G --> J[Búsquedas FTS sobre texto Oracle]
+    I --> K[Mezcla de candidatos por oracle_id]
+    J --> K
+    K --> L[Reordenamiento heurístico\nscore semántico + bonus léxico + fuerza del concepto]
+    L --> M[Top-k final con explicación]
+```
+
+En pseudocódigo, el recorrido es este:
+
+```text
+si el modo de consulta no es semantic:
+    usar el camino normal de name, oracle o filtros
+
+normalizada = normalize_mtg_query(query) si normalize_mtg_lingo else passthrough
+consulta_semantica = normalizada.semantic_query
+
+candidatos_semanticos = vector_search(consulta_semantica)
+
+si hay conceptos detectados con expansiones léxicas:
+    candidatos_lexicos = oracle_text_search(cada expansion)
+    mezclados = merge_by_oracle_id(candidatos_semanticos, candidatos_lexicos)
+    reordenados = boost_cards_with_lexical_hits(mezclados, fuerza_del_concepto)
+si no:
+    reordenados = candidatos_semanticos
+
+devolver top_k(reordenados)
+```
+
+La consecuencia práctica es simple: la recuperación sigue siendo semántica, pero deja de depender
+solo del embedding cuando la consulta usa jerga muy típica del juego. En consultas como “board
+wipe”, “mana dork” o “blink creatures”, esa ayuda extra acerca la búsqueda al lenguaje real de
+Magic sin tocar el índice base ni alterar las búsquedas exactas por nombre o por texto Oracle.
+
 ## 12. Interfaces del sistema
 
 ScrAIFall expone tres superficies principales.

@@ -63,7 +63,77 @@ class LingoNormalizationTests(unittest.TestCase):
                     "flavor_text": None,
                     "has_image": False,
                     "metadata": {},
-                }
+                },
+                {
+                    "scryfall_id": "noise-card",
+                    "oracle_id": "o-noise",
+                    "name": "Noise Test",
+                    "mana_cost": "{3}{G}",
+                    "cmc": 4,
+                    "type_line": "Creature — Beast",
+                    "oracle_text": "Whenever this creature attacks, destroy target artifact.",
+                    "search_text": build_search_text(
+                        {
+                            "name": "Noise Test",
+                            "type_line": "Creature — Beast",
+                            "oracle_text": "Whenever this creature attacks, destroy target artifact.",
+                            "keywords": [],
+                            "colors": ["G"],
+                            "color_identity": ["G"],
+                            "rarity": "uncommon",
+                            "set": "lea",
+                            "layout": "normal",
+                        }
+                    ),
+                    "colors": ["G"],
+                    "color_identity": ["G"],
+                    "keywords": [],
+                    "legalities": {"commander": "legal"},
+                    "set_code": "lea",
+                    "collector_number": "2",
+                    "rarity": "uncommon",
+                    "layout": "normal",
+                    "image_status": "highres_scan",
+                    "released_at": "1993-08-05",
+                    "flavor_text": None,
+                    "has_image": False,
+                    "metadata": {},
+                },
+                {
+                    "scryfall_id": "blink-card",
+                    "oracle_id": "o-blink",
+                    "name": "Blink Test",
+                    "mana_cost": "{1}{W}",
+                    "cmc": 2,
+                    "type_line": "Instant",
+                    "oracle_text": "Exile target creature, then return it to the battlefield under its owner's control.",
+                    "search_text": build_search_text(
+                        {
+                            "name": "Blink Test",
+                            "type_line": "Instant",
+                            "oracle_text": "Exile target creature, then return it to the battlefield under its owner's control.",
+                            "keywords": [],
+                            "colors": ["W"],
+                            "color_identity": ["W"],
+                            "rarity": "common",
+                            "set": "lea",
+                            "layout": "normal",
+                        }
+                    ),
+                    "colors": ["W"],
+                    "color_identity": ["W"],
+                    "keywords": [],
+                    "legalities": {"commander": "legal"},
+                    "set_code": "lea",
+                    "collector_number": "3",
+                    "rarity": "common",
+                    "layout": "normal",
+                    "image_status": "highres_scan",
+                    "released_at": "1993-08-05",
+                    "flavor_text": None,
+                    "has_image": False,
+                    "metadata": {},
+                },
             ],
             [],
             [],
@@ -143,6 +213,61 @@ class LingoNormalizationTests(unittest.TestCase):
         semantic_query_mock.assert_called_once()
         self.assertIn("cheap board wipe in white", semantic_query_mock.call_args.args[0])
         self.assertIn("clear the battlefield", semantic_query_mock.call_args.args[0])
+
+    def test_find_cards_semantic_uses_lingo_lexical_expansions_in_live_retrieval(self):
+        with patch(
+            "mtg_card_intel.retrieval.semantic_query",
+            return_value={"ids": [[]], "distances": [[]], "documents": [[]]},
+        ):
+            results = find_cards(
+                semantic="board wipe",
+                normalize_mtg_lingo=True,
+                top_k=5,
+                settings=self.settings,
+            )
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].card.name, "Wrath Test")
+        self.assertIn("destroy all creatures", results[0].explanation or "")
+        self.assertIn("mass-removal concept boost applied", results[0].explanation or "")
+        self.assertIn("lingo-normalized query='board wipe'", results[0].explanation or "")
+
+    def test_board_wipe_lexical_hits_outrank_weak_semantic_neighbors(self):
+        with patch(
+            "mtg_card_intel.retrieval.semantic_query",
+            return_value={
+                "ids": [["noise-card"]],
+                "distances": [[0.48]],
+                "documents": [["creature that destroys things"]],
+            },
+        ):
+            results = find_cards(
+                semantic="board wipe",
+                normalize_mtg_lingo=True,
+                top_k=2,
+                settings=self.settings,
+            )
+
+        self.assertEqual([match.card.name for match in results], ["Wrath Test", "Noise Test"])
+        self.assertGreater(results[0].score, results[1].score)
+        self.assertIn("Oracle-text lingo hits=", results[0].explanation or "")
+        self.assertIn("mass-removal concept boost applied", results[0].explanation or "")
+        self.assertEqual((results[0].explanation or "").count("lingo-normalized query='board wipe'"), 1)
+
+    def test_blink_lingo_handles_apostrophe_lexical_phrase(self):
+        with patch(
+            "mtg_card_intel.retrieval.semantic_query",
+            return_value={"ids": [[]], "distances": [[]], "documents": [[]]},
+        ):
+            results = find_cards(
+                semantic="blink creatures",
+                normalize_mtg_lingo=True,
+                top_k=5,
+                settings=self.settings,
+            )
+
+        self.assertEqual(results[0].card.name, "Blink Test")
+        self.assertIn("under its owner's control", results[0].explanation or "")
 
     def test_find_cards_semantic_passthrough_when_normalization_disabled(self):
         with patch(

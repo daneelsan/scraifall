@@ -206,6 +206,7 @@ Behavior:
 - supports `all_sets=True` as an explicit escape hatch for the full synced card corpus
 - preserves set filtering and cached-local-image filtering
 - blocks semantic search when the text index is missing or stale
+- when `normalize_mtg_lingo=True`, semantic search can also boost Oracle-text lexical matches from curated MTG lingo expansions
 
 Filter semantics:
 

@@ -6,6 +6,7 @@ from collections import defaultdict
 from difflib import get_close_matches
 import json
 from pathlib import Path
+import re
 from typing import Any
 
 from .config import Settings, get_settings
@@ -21,8 +22,8 @@ from .embeddings import (
     semantic_query,
 )
 from .index_state import read_text_index_state
-from .lingo import normalize_mtg_query
-from .normalize import infer_gameplay_hints
+from .lingo import get_mtg_lingo_entries, normalize_mtg_query
+from .normalize import infer_gameplay_hints, normalize_text
 from .storage import SQLiteStore
 from .types import CardMatch, CardRecord, IndexReport, NormalizedQuery
 
@@ -509,7 +510,206 @@ def by_text_semantics(
                 explanation=explanation,
             )
         )
+
+    if normalized_query and normalized_query.detected_concepts and normalized_query.lexical_expansions:
+        return _merge_lingo_semantic_results(
+            store,
+            semantic_matches=results,
+            normalized_query=normalized_query,
+            filters=filters,
+            top_k=top_k,
+        )
+
     return _dedupe_matches(store, results, top_k=top_k, filters=filters)
+
+
+def _lingo_strength_bonus(strength: str) -> float:
+    """Return a small reranking bonus for one MTG-lingo concept strength."""
+
+    return {
+        "high": 0.05,
+        "medium": 0.03,
+        "low": 0.01,
+    }.get(strength, 0.0)
+
+
+def _fts_phrase_query(text: str) -> str:
+    """Return one safe FTS phrase query for internal lexical expansions."""
+
+    return '"' + text.replace('"', '""') + '"'
+
+
+def _strip_lingo_query_fragment(explanation: str | None) -> str | None:
+    """Remove any embedded lingo-normalized query note from one explanation string."""
+
+    if not explanation:
+        return explanation
+    cleaned = re.sub(r";\s*lingo-normalized query=.*$", "", explanation).strip()
+    return cleaned or None
+
+
+def _mass_removal_boost(card: CardRecord, lexical_hits: list[str]) -> tuple[float, float, str | None]:
+    """Return a concept-specific floor and bonus for mass-removal Oracle wording."""
+
+    oracle_text = normalize_text(card.oracle_text or "")
+    strong_patterns = (
+        "destroy all creatures",
+        "exile all creatures",
+        "all creatures get -",
+        "each creature gets -",
+    )
+    medium_patterns = (
+        "destroy all",
+        "exile all",
+    )
+
+    if any(pattern in oracle_text for pattern in strong_patterns):
+        return 0.78, 0.24, "mass-removal concept boost applied"
+    if any(pattern in oracle_text for pattern in medium_patterns):
+        return 0.68, 0.16, "mass-removal concept boost applied"
+    if len(lexical_hits) >= 2:
+        return 0.64, 0.12, "mass-removal concept boost applied"
+    if lexical_hits:
+        return 0.60, 0.08, "mass-removal concept boost applied"
+    return 0.0, 0.0, None
+
+
+def _lingo_candidate_adjustments(
+    card: CardRecord,
+    *,
+    detected_concepts: set[str],
+    lexical_hits: list[str],
+) -> tuple[float, float, list[str]]:
+    """Return concept-specific score floor, bonus, and explanation notes."""
+
+    floor = 0.0
+    bonus = 0.0
+    notes: list[str] = []
+
+    if "mass_removal" in detected_concepts:
+        concept_floor, concept_bonus, note = _mass_removal_boost(card, lexical_hits)
+        floor = max(floor, concept_floor)
+        bonus = max(bonus, concept_bonus)
+        if note:
+            notes.append(note)
+
+    return floor, bonus, notes
+
+
+def _merge_lingo_semantic_results(
+    store: SQLiteStore,
+    *,
+    semantic_matches: list[CardMatch],
+    normalized_query: NormalizedQuery,
+    filters: dict[str, Any] | None,
+    top_k: int,
+) -> list[CardMatch]:
+    """Merge semantic candidates with MTG-lingo lexical Oracle-text hits.
+
+    This is a deliberately simple heuristic pass: semantic retrieval remains the base
+    signal, and enabled MTG-lingo lexical expansions can promote cards whose Oracle text
+    matches the concept wording more directly.
+    """
+
+    entries_by_id = {entry.concept_id: entry for entry in get_mtg_lingo_entries()}
+    detected_entries = [
+        entries_by_id[concept_id]
+        for concept_id in normalized_query.detected_concepts
+        if concept_id in entries_by_id
+    ]
+    detected_concepts = {entry.concept_id for entry in detected_entries}
+    concept_bonus = max(
+        (_lingo_strength_bonus(entry.strength) for entry in detected_entries),
+        default=0.0,
+    )
+
+    merged: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {
+            "card": None,
+            "semantic_score": 0.0,
+            "semantic_explanation": None,
+            "lexical_hits": set(),
+        }
+    )
+
+    for match in semantic_matches:
+        key = _result_group_key(match.card)
+        payload = merged[key]
+        representative = _representative_card(store, match.card, filters=filters)
+        payload["card"] = representative
+        if match.score >= payload["semantic_score"]:
+            payload["semantic_score"] = match.score
+            payload["semantic_explanation"] = match.explanation
+
+    lexical_limit = max(top_k * 5, top_k)
+    for expansion in normalized_query.lexical_expansions:
+        lexical_hits = store.search_fts(
+            _fts_phrase_query(expansion),
+            limit=lexical_limit,
+            filters=filters,
+            columns=("oracle_text",),
+        )
+        for card, _score in lexical_hits:
+            key = _result_group_key(card)
+            payload = merged[key]
+            payload["card"] = _representative_card(store, card, filters=filters)
+            payload["lexical_hits"].add(expansion)
+
+    results: list[CardMatch] = []
+    for payload in merged.values():
+        card = payload["card"]
+        if card is None:
+            continue
+
+        semantic_score = float(payload["semantic_score"] or 0.0)
+        lexical_hits = sorted(payload["lexical_hits"])
+        lexical_hit_count = len(lexical_hits)
+        concept_floor, concept_specific_bonus, concept_notes = _lingo_candidate_adjustments(
+            card,
+            detected_concepts=detected_concepts,
+            lexical_hits=lexical_hits,
+        )
+
+        if lexical_hit_count:
+            lexical_bonus = (
+                0.12
+                + (0.04 * max(0, lexical_hit_count - 1))
+                + concept_bonus
+                + concept_specific_bonus
+            )
+            if semantic_score > 0.0:
+                score = min(0.999, max(semantic_score + lexical_bonus, concept_floor))
+            else:
+                score = min(0.999, max(0.28 + lexical_bonus, concept_floor))
+        else:
+            score = semantic_score
+
+        explanation_parts: list[str] = []
+        if semantic_score > 0.0:
+            explanation_parts.append(
+                _strip_lingo_query_fragment(payload["semantic_explanation"])
+                or f"Semantic match with cosine-derived score {semantic_score:.3f}"
+            )
+        if lexical_hits:
+            explanation_parts.append(
+                "Oracle-text lingo hits=" + repr(", ".join(lexical_hits))
+            )
+        explanation_parts.extend(concept_notes)
+        explanation_parts.append(
+            f"lingo-normalized query={normalized_query.normalized_query!r}"
+        )
+
+        results.append(
+            CardMatch(
+                card=card,
+                score=score,
+                mode="semantic",
+                explanation="; ".join(explanation_parts),
+            )
+        )
+
+    results.sort(key=lambda item: (-item.score, item.card.released_at or "", item.card.name))
+    return results[:top_k]
 
 
 def _semantic_where(filters: dict[str, Any] | None) -> dict[str, Any] | None:
