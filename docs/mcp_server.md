@@ -565,6 +565,9 @@ The server generally prefers:
 
 But it returns both when available.
 
+In the current MCP presentation contract, this is mode-specific by default: `search_cards` answers
+should prefer `normal`, while `search_art` and similar-art answers should prefer `art_crop`.
+
 ### Image-delivery path
 
 ```text

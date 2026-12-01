@@ -154,7 +154,9 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(payload["query_info"]["effective_set_codes"], ["lea", "dom"])
         self.assertEqual(payload["universe_info"]["source"], "saved_default")
         self.assertEqual(payload["presentation_guidance"]["answer_mode"], "text_list")
+        self.assertEqual(payload["presentation_guidance"]["preferred_image_variant"], "normal")
         self.assertTrue(payload["presentation_guidance"]["show_provenance_by_default"])
+        self.assertIn("variant='normal'", payload["presentation_guidance"]["demo_notes"][0])
 
     def test_search_cards_mana_dork_query_includes_presentation_guidance(self):
         with (
@@ -371,6 +373,7 @@ class McpServerTests(unittest.TestCase):
         self.assertIn("find_cards_by_image_query(", payload["query_info"]["backend_python_call"])
         self.assertEqual(payload["query_info"]["effective_set_codes"], ["lea", "dom"])
         self.assertEqual(payload["presentation_guidance"]["answer_mode"], "image_first")
+        self.assertEqual(payload["presentation_guidance"]["preferred_image_variant"], "art_crop")
         self.assertTrue(payload["presentation_guidance"]["should_render_images"])
         self.assertTrue(payload["presentation_guidance"]["avoid_fallback_to_other_tools"])
         search_mock.assert_called_once_with(

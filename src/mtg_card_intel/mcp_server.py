@@ -408,13 +408,15 @@ def _default_presentation_guidance(*, mode: str) -> dict[str, Any]:
     return {
         "answer_mode": "text_list",
         "should_render_images": False,
-        "preferred_image_variant": None,
+        "preferred_image_variant": "normal",
         "show_provenance_by_default": True,
         "recommended_subset": None,
         "subset_rule": None,
         "avoid_fallback_to_other_tools": False,
         "transparency_note": "Results come from local ScrAIFall retrieval over the synced local corpus.",
-        "demo_notes": [],
+        "demo_notes": [
+            "If images are rendered for card or text results, prefer full card images with variant='normal'.",
+        ],
     }
 
 
