@@ -440,11 +440,17 @@ def _parse_art_controls(request: Request) -> ArtSearchControls:
 
 
 def _filter_matches(matches: list[CardMatch], *, has_image_only: bool) -> list[CardMatch]:
-    """Apply lightweight web-layer filters that already exist in card metadata."""
+    """Apply lightweight web-layer filters.
 
-    if not has_image_only:
+    ``has_image_only`` means the card must have a usable local cached image file for
+    the current web app, not merely that upstream image metadata exists.
+    """
+
+    if not has_image_only or not matches:
         return matches
-    return [match for match in matches if match.card.has_image]
+
+    image_urls = _match_image_urls(matches)
+    return [match for match in matches if match.card.scryfall_id in image_urls]
 
 
 def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | None]:
@@ -493,7 +499,9 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
 
     if has_name_query and controls.fuzzy_name:
         fuzzy_card = find_card_by_name(controls.name, fuzzy=True)
-        if fuzzy_card is not None and (not controls.has_image_only or fuzzy_card.has_image):
+        if fuzzy_card is not None and (
+            not controls.has_image_only or _card_image_url(fuzzy_card) is not None
+        ):
             return [
                 CardMatch(
                     card=fuzzy_card,
@@ -508,6 +516,8 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
 
 def _build_example_call(controls: SearchControls) -> str:
     """Render a small Python-call preview that mirrors the current UI settings."""
+
+    notes: list[str] = []
 
     if controls.semantic:
         call_parts = [f'semantic="{controls.semantic}"']
@@ -530,10 +540,13 @@ def _build_example_call(controls: SearchControls) -> str:
     if controls.semantic and controls.query_mode == "semantic" and controls.normalize_mtg_lingo:
         call_parts.append("normalize_mtg_lingo=True")
     if controls.has_image_only:
-        call_parts.append("has_image=True")
+        notes.append("web filter: cached local image required")
     if controls.fuzzy_name and controls.query_mode == "name" and controls.name:
-        call_parts.append("# web fallback: fuzzy_name=True")
-    return "find_cards(" + ", ".join(call_parts) + ")"
+        notes.append("web fallback: fuzzy_name=True")
+    preview = "find_cards(" + ", ".join(call_parts) + ")"
+    if notes:
+        preview += "  # " + "; ".join(notes)
+    return preview
 
 
 def _build_query_interpretation(controls: SearchControls) -> dict[str, Any] | None:

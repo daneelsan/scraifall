@@ -917,6 +917,17 @@ class WebAppTests(unittest.TestCase):
         self.assertNotIn("Dark Ritual", text)
         self.assertIn("No matching cards found", text)
 
+    def test_has_image_only_filter_hides_cards_without_cached_local_images(self):
+        response = self.client.get(
+            "/search",
+            params={"name": "Unsummon", "has_image_only": "1"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertNotIn('/cards/unsummon', text)
+        self.assertIn("No matching cards found", text)
+
     def test_search_page_shows_image_corpus_note_for_missing_images(self):
         response = self.client.get("/search", params={"name": "Unsummon", "top_k": 3})
 
