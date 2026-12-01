@@ -336,6 +336,7 @@ def _search_response(
     results: list[dict[str, Any]],
     query_info: dict[str, Any],
     universe_info: dict[str, Any],
+    presentation_guidance: dict[str, Any] | None = None,
     message: str | None = None,
     status: str | None = None,
 ) -> dict[str, Any]:
@@ -346,6 +347,7 @@ def _search_response(
         "results": results,
         "query_info": query_info,
         "universe_info": universe_info,
+        "presentation_guidance": presentation_guidance,
         "status": resolved_status,
         "message": message,
     }
@@ -355,6 +357,7 @@ def _blocked_search_response(
     *,
     query_info: dict[str, Any],
     universe_info: dict[str, Any],
+    presentation_guidance: dict[str, Any] | None = None,
     message: str,
 ) -> dict[str, Any]:
     """Return a search response with blocked status and no results."""
@@ -363,9 +366,83 @@ def _blocked_search_response(
         results=[],
         query_info=query_info,
         universe_info=universe_info,
+        presentation_guidance=presentation_guidance,
         status="blocked",
         message=message,
     )
+
+
+def _default_presentation_guidance(*, mode: str) -> dict[str, Any]:
+    """Return one portable default presentation contract for one MCP response mode."""
+
+    if mode in {"art_concept", "similar_art_from_card", "similar_art_from_path"}:
+        return {
+            "answer_mode": "image_first",
+            "should_render_images": True,
+            "preferred_image_variant": "art_crop",
+            "show_provenance_by_default": True,
+            "recommended_subset": "top_ranked_images",
+            "subset_rule": None,
+            "avoid_fallback_to_other_tools": True,
+            "transparency_note": (
+                "These results are ranked from the local cached image corpus and local image index."
+            ),
+            "demo_notes": [
+                "Do not silently fall back to text search for art-only requests.",
+            ],
+        }
+    if mode == "status_summary":
+        return {
+            "answer_mode": "status_summary",
+            "should_render_images": False,
+            "preferred_image_variant": None,
+            "show_provenance_by_default": False,
+            "recommended_subset": None,
+            "subset_rule": None,
+            "avoid_fallback_to_other_tools": False,
+            "transparency_note": "Summarize readiness before running retrieval tools when state is uncertain.",
+            "demo_notes": [
+                "Use this payload to decide whether semantic text search or art search is ready.",
+            ],
+        }
+    return {
+        "answer_mode": "text_list",
+        "should_render_images": False,
+        "preferred_image_variant": None,
+        "show_provenance_by_default": True,
+        "recommended_subset": None,
+        "subset_rule": None,
+        "avoid_fallback_to_other_tools": False,
+        "transparency_note": "Results come from local ScrAIFall retrieval over the synced local corpus.",
+        "demo_notes": [],
+    }
+
+
+def _presentation_guidance_for_search_cards(query_info: dict[str, Any]) -> dict[str, Any] | None:
+    """Return optional presentation guidance for demo-oriented search-card answers."""
+
+    guidance = _default_presentation_guidance(mode=str(query_info.get("mode") or "text"))
+    detected_concepts = set(query_info.get("detected_concepts") or [])
+    if "mana_creature" not in detected_concepts:
+        return guidance
+    guidance.update({
+        "recommended_subset": "creature_only",
+        "subset_rule": {
+            "field": "type_line",
+            "contains": "Creature",
+        },
+        "reason": (
+            "The MTG term 'mana dork' conventionally refers to creatures, but the current "
+            "semantic retrieval may also return other mana sources."
+        ),
+        "transparency_note": (
+            "Presented creature-only results for demo clarity after the raw ScrAIFall retrieval call."
+        ),
+        "demo_notes": [
+            "The MTG term 'mana dork' conventionally refers to creatures, but current semantic retrieval may also return other mana sources.",
+        ],
+    })
+    return guidance
 
 
 def _text_index_readiness(settings: Settings) -> dict[str, Any]:
@@ -558,7 +635,9 @@ def get_system_status_tool(
 
     settings = settings or get_settings()
     if not settings.database_path.exists():
-        return _database_missing_status_payload(settings)
+        payload = _database_missing_status_payload(settings)
+        payload["presentation_guidance"] = _default_presentation_guidance(mode="status_summary")
+        return payload
 
     store = SQLiteStore(settings.database_path)
     effective_set_codes, universe_info = _resolve_image_universe(set_codes, settings=settings)
@@ -636,6 +715,7 @@ def get_system_status_tool(
         "image_index": image_index,
         "image_embedding_runtime": get_image_embedding_runtime_status(settings=settings),
         "demo_readiness": demo_readiness,
+        "presentation_guidance": _default_presentation_guidance(mode="status_summary"),
     }
 
 
@@ -911,9 +991,16 @@ def search_cards_tool(
                 effective_mana_value_min=mana_value_min,
                 effective_mana_value_max=mana_value_max,
             )
+            if normalize_mtg_lingo:
+                normalized = normalize_mtg_query(semantic or "")
+                query_info["normalized_query"] = normalized.normalized_query
+                query_info["semantic_query"] = normalized.semantic_query
+                query_info["detected_concepts"] = normalized.detected_concepts
+                query_info["debug_notes"] = normalized.debug_notes
             return _blocked_search_response(
                 query_info=query_info,
                 universe_info=universe_info,
+                presentation_guidance=_presentation_guidance_for_search_cards(query_info),
                 message=readiness["message"],
             )
         if normalize_mtg_lingo:
@@ -978,6 +1065,7 @@ def search_cards_tool(
         effective_mana_value_min=mana_value_min,
         effective_mana_value_max=mana_value_max,
     )
+    presentation_guidance = _presentation_guidance_for_search_cards(query_info)
 
     store = _open_store(settings)
     matches = find_cards_impl(
@@ -1002,6 +1090,7 @@ def search_cards_tool(
         results=results,
         query_info=query_info,
         universe_info=universe_info,
+        presentation_guidance=presentation_guidance,
         message=message,
     )
 
@@ -1117,10 +1206,12 @@ def search_art_tool(
         effective_mana_value_min=mana_value_min,
         effective_mana_value_max=mana_value_max,
     )
+    presentation_guidance = _default_presentation_guidance(mode=str(query_info.get("mode") or "art_concept"))
     if not query.strip():
         return _blocked_search_response(
             query_info=query_info,
             universe_info=universe_info,
+            presentation_guidance=presentation_guidance,
             message="Provide a non-empty art query.",
         )
 
@@ -1133,6 +1224,7 @@ def search_art_tool(
         return _blocked_search_response(
             query_info=query_info,
             universe_info=universe_info,
+            presentation_guidance=presentation_guidance,
             message=readiness["message"],
         )
 
@@ -1157,6 +1249,7 @@ def search_art_tool(
         results=results,
         query_info=query_info,
         universe_info=universe_info,
+        presentation_guidance=presentation_guidance,
         message=message,
     )
 
@@ -1235,6 +1328,7 @@ def find_similar_art_from_card_tool(
         effective_mana_value_min=mana_value_min,
         effective_mana_value_max=mana_value_max,
     )
+    presentation_guidance = _default_presentation_guidance(mode=str(query_info.get("mode") or "similar_art_from_card"))
     readiness = _image_index_readiness(
         set_codes=effective_set_codes,
         settings=settings,
@@ -1244,6 +1338,7 @@ def find_similar_art_from_card_tool(
         return _blocked_search_response(
             query_info=query_info,
             universe_info=universe_info,
+            presentation_guidance=presentation_guidance,
             message=readiness["message"],
         )
 
@@ -1265,6 +1360,7 @@ def find_similar_art_from_card_tool(
         return _blocked_search_response(
             query_info=query_info,
             universe_info=universe_info,
+            presentation_guidance=presentation_guidance,
             message=str(exc),
         )
     results = _serialize_matches(matches, store=store, preferred_versions=("art_crop", "normal"))
@@ -1277,6 +1373,7 @@ def find_similar_art_from_card_tool(
         results=results,
         query_info=query_info,
         universe_info=universe_info,
+        presentation_guidance=presentation_guidance,
         message=message,
     )
 
@@ -1356,6 +1453,7 @@ def find_similar_art_from_path_tool(
         effective_mana_value_min=mana_value_min,
         effective_mana_value_max=mana_value_max,
     )
+    presentation_guidance = _default_presentation_guidance(mode=str(query_info.get("mode") or "similar_art_from_path"))
     readiness = _image_index_readiness(
         set_codes=effective_set_codes,
         settings=settings,
@@ -1365,6 +1463,7 @@ def find_similar_art_from_path_tool(
         return _blocked_search_response(
             query_info=query_info,
             universe_info=universe_info,
+            presentation_guidance=presentation_guidance,
             message=readiness["message"],
         )
 
@@ -1386,6 +1485,7 @@ def find_similar_art_from_path_tool(
         return _blocked_search_response(
             query_info=query_info,
             universe_info=universe_info,
+            presentation_guidance=presentation_guidance,
             message=str(exc),
         )
     results = _serialize_matches(matches, store=store, preferred_versions=("art_crop", "normal"))
@@ -1398,6 +1498,7 @@ def find_similar_art_from_path_tool(
         results=results,
         query_info=query_info,
         universe_info=universe_info,
+        presentation_guidance=presentation_guidance,
         message=message,
     )
 

@@ -153,6 +153,48 @@ class McpServerTests(unittest.TestCase):
         self.assertIn("concepts:", payload["query_info"]["effective_query"])
         self.assertEqual(payload["query_info"]["effective_set_codes"], ["lea", "dom"])
         self.assertEqual(payload["universe_info"]["source"], "saved_default")
+        self.assertEqual(payload["presentation_guidance"]["answer_mode"], "text_list")
+        self.assertTrue(payload["presentation_guidance"]["show_provenance_by_default"])
+
+    def test_search_cards_mana_dork_query_includes_presentation_guidance(self):
+        with (
+            patch("mtg_card_intel.mcp_server._text_index_readiness") as readiness_mock,
+            patch("mtg_card_intel.mcp_server.find_cards_impl") as search_mock,
+        ):
+            readiness_mock.return_value = {"status": "ready", "message": None}
+            search_mock.return_value = [
+                CardMatch(
+                    card=self.store.fetch_card_by_id("alpha-card"),
+                    score=0.77,
+                    mode="semantic",
+                    explanation="demo",
+                )
+            ]
+
+            payload = search_cards_tool(
+                semantic="good mana dorks",
+                normalize_mtg_lingo=True,
+                top_k=5,
+                settings=self.settings,
+            )
+
+        self.assertEqual(payload["status"], "ready")
+        self.assertEqual(payload["query_info"]["detected_concepts"], ["mana_creature"])
+        self.assertEqual(payload["presentation_guidance"]["recommended_subset"], "creature_only")
+        self.assertEqual(payload["presentation_guidance"]["subset_rule"]["field"], "type_line")
+        self.assertEqual(payload["presentation_guidance"]["subset_rule"]["contains"], "Creature")
+        self.assertIn("mana dork", payload["presentation_guidance"]["reason"])
+
+    def test_search_cards_blocked_mana_dork_query_still_includes_presentation_guidance(self):
+        payload = search_cards_tool(
+            semantic="good mana dorks",
+            normalize_mtg_lingo=True,
+            settings=self.settings,
+        )
+
+        self.assertEqual(payload["status"], "blocked")
+        self.assertEqual(payload["query_info"]["detected_concepts"], ["mana_creature"])
+        self.assertEqual(payload["presentation_guidance"]["recommended_subset"], "creature_only")
 
     def test_search_cards_accepts_colors_and_mana_value_filters(self):
         with (
@@ -328,6 +370,9 @@ class McpServerTests(unittest.TestCase):
         self.assertIn("search_art(", payload["query_info"]["mcp_tool_call"])
         self.assertIn("find_cards_by_image_query(", payload["query_info"]["backend_python_call"])
         self.assertEqual(payload["query_info"]["effective_set_codes"], ["lea", "dom"])
+        self.assertEqual(payload["presentation_guidance"]["answer_mode"], "image_first")
+        self.assertTrue(payload["presentation_guidance"]["should_render_images"])
+        self.assertTrue(payload["presentation_guidance"]["avoid_fallback_to_other_tools"])
         search_mock.assert_called_once_with(
             query="wizard art",
             set_codes=["lea", "dom"],
@@ -390,6 +435,7 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(payload["status"], "empty")
         self.assertEqual(payload["query_info"]["effective_color_identity"], ["R"])
         self.assertEqual(payload["query_info"]["effective_mana_value"], 2)
+        self.assertEqual(payload["presentation_guidance"]["answer_mode"], "image_first")
         search_mock.assert_called_once_with(
             card_id="alpha-card",
             set_codes=["lea", "dom"],
@@ -432,6 +478,7 @@ class McpServerTests(unittest.TestCase):
         self.assertFalse(payload["database"]["exists"])
         self.assertFalse(isolated_settings.database_path.exists())
         self.assertFalse(payload["demo_readiness"]["literal_text_search"]["ready"])
+        self.assertEqual(payload["presentation_guidance"]["answer_mode"], "status_summary")
 
     def test_get_system_status_returns_demo_ready_shape(self):
         with (
@@ -473,6 +520,8 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(payload["image_universe"]["effective_set_codes"], ["lea", "dom"])
         self.assertTrue(payload["demo_readiness"]["semantic_text_search"]["ready"])
         self.assertTrue(payload["demo_readiness"]["art_concept_search"]["ready"])
+        self.assertEqual(payload["presentation_guidance"]["answer_mode"], "status_summary")
+        self.assertIn("Summarize readiness", payload["presentation_guidance"]["transparency_note"])
 
     def test_get_system_status_accepts_covering_image_index_run(self):
         run_id = self.store.start_image_index_run(

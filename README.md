@@ -375,7 +375,7 @@ Codex can then embed those returned paths directly into chat replies as local im
 
 1. Call `get_system_status` and confirm the local corpus and indexes are ready.
 2. Run one literal text example through `search_cards`.
-3. Run one semantic text example through `search_cards(semantic=...)`.
+3. Run one semantic text example through `search_cards(semantic=...)`, preferably with a high-signal MTG slang query such as `blink creatures` or `good mana dorks`; for the web demo, `loot cards` is also a good stable fallback.
 4. Run one semantic image example through `search_art`.
 5. Optionally run one image-to-image example through `find_similar_art_from_path`.
 
@@ -389,6 +389,10 @@ For the course-demo flow, show provenance by default in MCP answers:
 - effective set scope / image universe when relevant
 - effective MTG filters such as `colors`, `color_identity`, and `mana_value*` when relevant
 
+Search-style MCP responses also include a portable `presentation_guidance` block. This is meant to
+carry the most important result-presentation hints directly in the MCP payload so chats outside this
+repo do not need local `AGENTS.md` context.
+
 ### Readiness and image behavior
 
 - Semantic MCP search stays read-only and blocks when the text index is missing or stale.
@@ -398,6 +402,7 @@ For the course-demo flow, show provenance by default in MCP answers:
 - Art MCP tools never fetch remote images; they search only the locally cached corpus.
 - `HEIC` is still out of scope for the demo. Convert uploaded/reference images to `JPEG` or
   `PNG` first.
+- For demo answers about `mana dorks`, it is acceptable to keep the raw semantic retrieval call but present only returned cards whose `type_line` includes `Creature`, as long as that presentation-side refinement is stated explicitly.
 
 For MTG-specific filter semantics:
 

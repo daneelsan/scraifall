@@ -102,6 +102,10 @@ Show that literal lexical retrieval works over the local synced card corpus.
 
 Literal Oracle search matches literal wording; it is not concept-level retrieval.
 
+### Possible future fix
+
+Blend literal search with an optional semantic expansion layer for guided “exact plus related” retrieval, but keep exact Oracle mode available as a strict path.
+
 ---
 
 ## 2. Semantic text search demos
@@ -109,25 +113,29 @@ Literal Oracle search matches literal wording; it is not concept-level retrieval
 ### Prompt A
 
 ```text
-Use ScrAIFall to find cards that work like board wipes.
+Use ScrAIFall to find blink creatures.
 ```
 
 ### Prompt B
 
 ```text
-Use ScrAIFall to find good mana dorks, and include the exact ScrAIFall query/tool call used.
+Use ScrAIFall to find good mana dorks.
+
+Include the exact ScrAIFall MCP tool call and the exact backend Python retrieval call in separate fenced code blocks. Do not inline them in prose.
 ```
 
 ### Prompt C
 
 ```text
-Use ScrAIFall to find blink creatures in white and blue.
+Use ScrAIFall to find good mana dorks with mana value 3 or less.
 ```
 
 ### Prompt D
 
 ```text
-Use ScrAIFall to find white board wipes with mana value 5 or less, and include the exact ScrAIFall query/tool call used.
+Use ScrAIFall to find blink creatures in white and blue.
+
+Include the exact ScrAIFall MCP tool call and the exact backend Python retrieval call in separate fenced code blocks. Do not inline them in prose.
 ```
 
 ### Intent
@@ -137,7 +145,7 @@ Show semantic text retrieval and, when enabled, MTG-lingo normalization.
 ### Expected tool path
 
 - `search_cards(semantic=..., normalize_mtg_lingo=True)`
-- optionally with structured filters such as `colors=["W"]` and `mana_value_max=5`
+- optionally with structured filters such as `mana_value_max=3` or `colors=["W", "U"]`, depending on the prompt
 - omitted `set_codes` now means the saved image universe unless `all_sets=True` is passed explicitly
 
 ### Expected answer shape
@@ -146,10 +154,25 @@ Show semantic text retrieval and, when enabled, MTG-lingo normalization.
 - semantic labeling
 - provenance block including original and normalized query when lingo normalization applies
 
+For `good mana dorks` specifically, the demo answer should present creature cards only. If the raw
+semantic result set includes noncreature mana sources, keep the retrieval call unchanged but filter
+the presented list to cards whose `type_line` contains `Creature`, and say so explicitly in one
+sentence so the contrast with the broader backend behavior is transparent.
+
+For demo reproducibility, when the prompt asks for the exact calls, the answer should put:
+
+- the ScrAIFall MCP tool call in one fenced code block
+- the backend Python retrieval call in a second fenced code block
+
 ### Useful limitation to mention
 
 Semantic text search depends on the local text index and can still produce approximate or partially relevant matches.
 Printed `colors` and `color_identity` are different filters, so demos should use the one that matches the question.
+For a live demo, the safest semantic shortlist is `blink creatures`, `good mana dorks`, and `good mana dorks with mana value 3 or less`. Keep broader slang such as `board wipe` as a discussion point rather than the main live query.
+
+### Possible future fix
+
+Improve semantic stability with a better reranking stage, broader MTG-specific evaluation data, and stronger hybrid retrieval between embeddings and lexical cues.
 
 ---
 
@@ -192,6 +215,10 @@ Show text-to-art retrieval over the local cached image corpus.
 
 Art search only works over the local cached image universe; it does not search all remote Scryfall images on demand.
 
+### Possible future fix
+
+Increase cached coverage and add more MTG-aware filters on top of image retrieval so visual queries can stay image-first without losing control.
+
 ---
 
 ## 4. Image-to-image demos
@@ -233,6 +260,10 @@ Show local reference-image search against the cached `art_crop` index.
 
 Reference-image search supports demo-friendly local `JPEG` and `PNG` inputs only.
 
+### Possible future fix
+
+Add a controlled local conversion path for more input formats and improve the “why these results” explanation for visual similarity.
+
 ---
 
 ## 5. Graceful-failure demos
@@ -251,7 +282,7 @@ Expected behavior:
 ### Missing or stale semantic index
 
 ```text
-Use ScrAIFall to find cards that work like board wipes.
+Use ScrAIFall to find blink creatures.
 ```
 
 Expected behavior:

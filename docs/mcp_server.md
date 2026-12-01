@@ -207,6 +207,13 @@ Behavior:
 - preserves set filtering and cached-local-image filtering
 - blocks semantic search when the text index is missing or stale
 - when `normalize_mtg_lingo=True`, semantic search can also boost Oracle-text lexical matches from curated MTG lingo expansions
+- every search-style MCP response now includes a portable `presentation_guidance` block so chats outside this repo do not need local `AGENTS.md` context to know how ScrAIFall results should usually be presented
+
+Presentation guidance for demos:
+
+- for `mana dork` / `mana creatures` queries, the current backend may still retrieve some noncreature mana sources because the lingo layer does not yet enforce a hard creature-type constraint
+- for course-demo answers, it is acceptable to keep the raw `search_cards(...)` retrieval call but present only results whose returned `type_line` contains `Creature`
+- when doing that, say so explicitly in the answer so the distinction between backend retrieval and demo presentation remains transparent
 
 Filter semantics:
 
@@ -418,11 +425,11 @@ retrieval layer, then serialize the result into a stable tool response.
 
 ```text
 User asks Codex:
-    "find a board wipe in white"
+    "find blink creatures in white and blue"
 
         |
         v
-search_cards(semantic="board wipe in white")
+search_cards(semantic="blink creatures", colors=["W", "U"])
         |
         +--> validate one active query mode
         |

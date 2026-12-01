@@ -15,3 +15,4 @@
 - For ScrAIFall answers, show provenance by default: include the exact MCP tool call, the backend Python retrieval call, the retrieval basis, and the effective set scope when relevant.
 - When semantic normalization is used, also include the original query and the normalized semantic query.
 - Prefer a compact provenance block for this, for example: tool call, backend call, retrieval basis, and original versus normalized query when applicable.
+- For `mana dork` / `mana creatures` demo queries, treat the intended presentation as creature-only even if the current backend semantic retrieval also returns other mana sources. Use `search_cards(...)`, then present only results whose `type_line` includes `Creature`, and briefly note that this is a presentation-side refinement for demo clarity.
