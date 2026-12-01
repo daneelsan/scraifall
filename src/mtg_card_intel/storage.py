@@ -613,11 +613,16 @@ class SQLiteStore:
             return [row_to_card(row) for row in rows]
 
     def search_fts(
-        self, query: str, limit: int = 10, filters: dict[str, Any] | None = None
+        self,
+        query: str,
+        limit: int = 10,
+        filters: dict[str, Any] | None = None,
+        columns: tuple[str, ...] | None = None,
     ) -> list[tuple[CardRecord, float]]:
         """Run an FTS5 lexical query and return cards with normalized scores."""
 
         where_clause, params = build_filter_sql(filters)
+        match_query = _scoped_fts_query(query, columns=columns)
         sql = f"""
             SELECT cards.*, bm25(cards_fts) AS rank
             FROM cards_fts
@@ -627,7 +632,7 @@ class SQLiteStore:
             LIMIT ?
         """
         with connect(self.db_path) as conn:
-            rows = conn.execute(sql, [query, *params, limit]).fetchall()
+            rows = conn.execute(sql, [match_query, *params, limit]).fetchall()
             return [(row_to_card(row), lexical_score(row["rank"])) for row in rows]
 
     def filter_cards(
@@ -943,6 +948,20 @@ def lexical_score(rank: float | None) -> float:
         return 0.0
     safe = max(float(rank), 0.0)
     return 1.0 / (1.0 + safe)
+
+
+def _scoped_fts_query(query: str, *, columns: tuple[str, ...] | None = None) -> str:
+    """Scope one FTS query to specific indexed columns when requested."""
+
+    if not columns:
+        return query
+    normalized_columns = [column for column in columns if column in {"name", "oracle_text", "type_line", "search_text"}]
+    if not normalized_columns:
+        return query
+    scoped_terms = [f"{column} : ({query})" for column in normalized_columns]
+    if len(scoped_terms) == 1:
+        return scoped_terms[0]
+    return "(" + " OR ".join(scoped_terms) + ")"
 
 
 def build_filter_sql(filters: dict[str, Any] | None) -> tuple[str, list[Any]]:

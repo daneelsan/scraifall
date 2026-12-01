@@ -311,6 +311,41 @@ class RetrievalTests(unittest.TestCase):
                 "has_image": True,
                 "metadata": {},
             },
+            {
+                "scryfall_id": "suleiman-test",
+                "oracle_id": "o3",
+                "name": "King Suleiman Test",
+                "mana_cost": "{W}{W}",
+                "cmc": 2,
+                "type_line": "Creature — Human Noble",
+                "oracle_text": "{T}: Destroy target Djinn or Efreet.",
+                "search_text": build_search_text(
+                    {
+                        "name": "King Suleiman Test",
+                        "type_line": "Creature — Human Noble",
+                        "oracle_text": "{T}: Destroy target Djinn or Efreet.",
+                        "keywords": [],
+                        "colors": ["W"],
+                        "color_identity": ["W"],
+                        "rarity": "rare",
+                        "set": "lea",
+                        "layout": "normal",
+                    }
+                ),
+                "colors": ["W"],
+                "color_identity": ["W"],
+                "keywords": [],
+                "legalities": {"legacy": "legal"},
+                "set_code": "lea",
+                "collector_number": "19",
+                "rarity": "rare",
+                "layout": "normal",
+                "image_status": "highres_scan",
+                "released_at": "1993-08-05",
+                "flavor_text": None,
+                "has_image": False,
+                "metadata": {},
+            },
         ]
         cat_image = self.settings.images_dir / "healer_cat_art_crop.jpg"
         blade_old_image = self.settings.images_dir / "murder_old_blade_art_crop.jpg"
@@ -796,6 +831,12 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(matches[0].card.name, "Murder")
         self.assertEqual(matches[0].card.released_at, "2012-07-13")
 
+    def test_literal_oracle_text_query_does_not_match_type_line_leakage(self):
+        matches = find_cards(oracle="destroy target creature", top_k=10, settings=self.settings)
+        names = [match.card.name for match in matches]
+
+        self.assertNotIn("King Suleiman Test", names)
+
     def test_structured_find_cards_api(self):
         fake_client = FakeClient()
         with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
@@ -852,14 +893,14 @@ class RetrievalTests(unittest.TestCase):
                 settings=self.settings,
             )
 
-        self.assertEqual(report.indexed_count, 3)
+        self.assertEqual(report.indexed_count, 4)
         self.assertEqual(len(provider.calls), 2)
         self.assertEqual(len(provider.calls[0]), 2)
-        self.assertEqual(len(provider.calls[1]), 1)
+        self.assertEqual(len(provider.calls[1]), 2)
         text = output.getvalue()
-        self.assertIn("Building text index for 3 cards", text)
+        self.assertIn("Building text index for 4 cards", text)
         self.assertIn("Processing batch 1", text)
-        self.assertIn("Indexed 3/3 cards", text)
+        self.assertIn("Indexed 4/4 cards", text)
         self.assertIn("Text index completed", text)
 
     def test_ensure_text_index_skips_when_state_is_fresh(self):
@@ -884,7 +925,7 @@ class RetrievalTests(unittest.TestCase):
 
         self.assertTrue(initial.rebuilt)
         self.assertFalse(report.rebuilt)
-        self.assertEqual(report.indexed_count, 3)
+        self.assertEqual(report.indexed_count, 4)
 
     def test_ensure_text_index_rebuilds_when_state_is_stale(self):
         fake_client = FakeClient()

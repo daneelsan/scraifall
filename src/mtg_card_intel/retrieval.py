@@ -434,7 +434,12 @@ def by_oracle_text(
 
     settings = settings or get_settings()
     store = SQLiteStore(settings.database_path)
-    hits = store.search_fts(query, limit=max(top_k * 5, top_k), filters=filters)
+    hits = store.search_fts(
+        query,
+        limit=max(top_k * 5, top_k),
+        filters=filters,
+        columns=("oracle_text",),
+    )
     results = [
         CardMatch(
             card=card,
