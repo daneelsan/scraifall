@@ -690,7 +690,7 @@ For semantic queries, the project now also supports an **optional MTG lingo norm
 - rewrites the semantic query before embedding
 - runs a small Oracle-text lexical expansion pass from the detected MTG concepts and boosts cards that match those expansions
 
-This keeps `name` search and literal `oracle` search unchanged, and is exposed in the web UI as an opt-in `Interpret MTG slang` control on `/search`.
+This keeps `name` search and literal `oracle` search unchanged, and is exposed in the web UI as the default semantic-search behavior behind the `Interpret MTG slang` control on `/search`.
 
 Structured Oracle-text search:
 

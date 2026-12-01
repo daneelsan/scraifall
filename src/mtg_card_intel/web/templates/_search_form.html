@@ -143,6 +143,12 @@
           <div class="field-group semantic-lingo-group" data-semantic-lingo-field>
             <label class="toggle-field semantic-lingo-field">
               <input
+                type="hidden"
+                name="normalize_mtg_lingo"
+                value="0"
+                {% if controls.query_mode != "semantic" %}disabled{% endif %}
+              />
+              <input
                 type="checkbox"
                 name="normalize_mtg_lingo"
                 value="1"

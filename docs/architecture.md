@@ -444,7 +444,7 @@ It supports structured usage like:
 - `find_cards(semantic="blink creatures", normalize_mtg_lingo=True)`
 - `find_cards(colors=["B"], mv=3)`
 
-For semantic queries only, the backend now has an optional **MTG lingo normalization layer**. This layer is data-driven: it detects enabled community gameplay terms such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`, then rewrites the semantic query into a more MTG-aware phrasing before embedding. In addition, it can run a small Oracle-text lexical expansion pass from the detected concepts and boost cards that match those expansions directly. It does not modify `name` lookup or literal `oracle` lookup, and the web layer exposes it as an opt-in semantic-only control with a small query-interpretation panel.
+For semantic queries only, the backend now has an optional **MTG lingo normalization layer**. This layer is data-driven: it detects enabled community gameplay terms such as `wrath`, `mana dorks`, `blink`, `aristocrats`, `loot`, and `rummage`, then rewrites the semantic query into a more MTG-aware phrasing before embedding. In addition, it can run a small Oracle-text lexical expansion pass from the detected concepts and boost cards that match those expansions directly. It does not modify `name` lookup or literal `oracle` lookup, and the web layer exposes it as a semantic-only control with a small query-interpretation panel; in the web UI it is enabled by default.
 
 ### Retrieval dispatch flow
 
@@ -465,7 +465,7 @@ flowchart TD
 
 The lingo layer is intentionally modest in this first milestone:
 
-- it is **opt-in** via `normalize_mtg_lingo=True`
+- in the Python API it is opt-in via `normalize_mtg_lingo=True`; in the web semantic-search UI it is enabled by default and can be turned off explicitly
 - it only affects `semantic=` queries
 - it preserves the original query and produces a normalized semantic query for debugging
 - it keeps a curated list of lexical expansions per concept

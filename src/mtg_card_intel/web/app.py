@@ -228,12 +228,13 @@ TEMPLATES.env.globals["semantic_index_command"] = semantic_index_command
 TEMPLATES.env.globals["art_search_setup_command"] = art_search_setup_command
 
 
-def _query_flag(request: Request, key: str) -> bool:
+def _query_flag(request: Request, key: str, *, default: bool = False) -> bool:
     """Return ``True`` when a checkbox-style query parameter is enabled."""
 
-    value = request.query_params.get(key)
-    if value is None:
-        return False
+    values = request.query_params.getlist(key)
+    if not values:
+        return default
+    value = values[-1]
     return value.lower() not in {"0", "false", "off", "no", ""}
 
 
@@ -325,7 +326,12 @@ def _parse_controls(request: Request) -> SearchControls:
         semantic_min_score=semantic_min_score,
         semantic_min_score_input=semantic_min_score_input,
         normalize_mtg_lingo=(
-            _query_flag(request, "normalize_mtg_lingo") and query_mode == "semantic"
+            _query_flag(
+                request,
+                "normalize_mtg_lingo",
+                default=(query_mode == "semantic"),
+            )
+            and query_mode == "semantic"
         ),
         fuzzy_name=_query_flag(request, "fuzzy_name"),
         has_image_only=_query_flag(request, "has_image_only"),
