@@ -432,19 +432,19 @@ si corresponde, agrega un apoyo léxico pequeño sobre *texto Oracle*.
 
 ```mermaid
 flowchart TD
-    A[Consulta semántica del usuario\n"board wipe"] --> B[normalize_mtg_query]
-    B --> C{¿Hay jerga\nMTG habilitada?}
-    C -- no --> D[Usar la consulta original\ncomo consulta semántica]
-    C -- sí --> E[Detectar concepto\nmass_removal]
-    E --> F[Construir consulta semántica normalizada\n"board wipe; concepts: remove many permanents or clear the battlefield, especially creatures"]
-    E --> G[Generar expansiones léxicas\n"destroy all creatures"\n"all creatures"\n"each creature"]
+    A[Consulta semántica del usuario<br/>board wipe] --> B[normalize_mtg_query]
+    B --> C{¿Hay jerga<br/>MTG habilitada?}
+    C -- no --> D[Usar la consulta original<br/>como consulta semántica]
+    C -- sí --> E[Detectar concepto<br/>mass_removal]
+    E --> F[Construir consulta semántica normalizada<br/>board wipe plus explicit mass removal meaning]
+    E --> G[Generar expansiones léxicas<br/>destroy all creatures<br/>all creatures<br/>each creature]
     D --> H[Embeddings de la consulta]
     F --> H
     H --> I[Búsqueda vectorial en el índice textual]
     G --> J[Búsquedas FTS sobre texto Oracle]
     I --> K[Mezcla de candidatos por oracle_id]
     J --> K
-    K --> L[Reordenamiento heurístico\nscore semántico + bonus léxico + fuerza del concepto]
+    K --> L[Reordenamiento heurístico<br/>score semántico plus bonus léxico plus fuerza del concepto]
     L --> M[Top-k final con explicación]
 ```
 
@@ -578,7 +578,7 @@ sequenceDiagram
     participant F as Caché de imágenes
 
     U->>C: Prompt en lenguaje natural
-    C->>M: search_art(query="cats in the art", ...)
+    C->>M: search_art con prompt cats in the art
     M->>M: validar inputs y chequear readiness
     M->>R: find_cards_by_image_query(...)
     R->>V: consultar embeddings visuales
