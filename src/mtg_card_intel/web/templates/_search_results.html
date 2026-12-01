@@ -1,7 +1,7 @@
 <article class="panel results-preview full-row">
   <div class="panel-header">
     <h2>Results</h2>
-    <span class="muted">{{ result_count }} shown</span>
+    <span class="muted">{{ result_count }} shown · Page {{ current_page }}</span>
   </div>
 
   {% if status_message %}
@@ -95,6 +95,24 @@
       </div>
     </div>
     {% endfor %}
+
+    {% if has_prev_page or has_next_page %}
+    <nav class="results-pagination" aria-label="Search results pagination">
+      <div class="results-pagination-links">
+        {% if has_prev_page and prev_page_url %}
+        <a class="secondary-button" href="{{ prev_page_url }}">← Previous {{ controls.top_k }}</a>
+        {% else %}
+        <span class="secondary-button pagination-disabled" aria-disabled="true">← Previous {{ controls.top_k }}</span>
+        {% endif %}
+
+        {% if has_next_page and next_page_url %}
+        <a class="secondary-button" href="{{ next_page_url }}">Next {{ controls.top_k }} →</a>
+        {% else %}
+        <span class="secondary-button pagination-disabled" aria-disabled="true">Next {{ controls.top_k }} →</span>
+        {% endif %}
+      </div>
+    </nav>
+    {% endif %}
   {% else %}
   <div class="empty-state">
     <p>No cards matched this query.</p>

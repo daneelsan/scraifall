@@ -577,6 +577,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Card name: direct lookup by title.", text)
         self.assertIn("Filters", text)
         self.assertIn("Advanced", text)
+        self.assertIn("Results per page", text)
         self.assertIn("data-search-loading", text)
         self.assertIn("Lightning Bolt", text)
         self.assertIn("1 shown", text)
@@ -631,6 +632,72 @@ class WebAppTests(unittest.TestCase):
         )
         self.assertIn("Rules text: exact words from the card's Oracle text.", text)
 
+    def test_search_page_defaults_to_six_results_per_page(self):
+        response = self.client.get("/search")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('name="top_k"', response.text)
+        self.assertIn('value="6"', response.text)
+        self.assertIn("Results per page", response.text)
+
+    def test_search_page_shows_next_link_when_more_results_exist(self):
+        matches = [
+            CardMatch(
+                card=self.store.fetch_card_by_id("bolt"),
+                score=1.0 - (index * 0.01),
+                mode="oracle",
+                explanation=f"match {index}",
+            )
+            for index in range(13)
+        ]
+
+        with patch("mtg_card_intel.web.app.find_cards", return_value=matches) as find_cards_mock:
+            response = self.client.get(
+                "/search",
+                params={"query_mode": "oracle", "query": "destroy target creature"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("6 shown · Page 1", text)
+        self.assertIn("Next 6", text)
+        self.assertIn("page=2", text)
+        find_cards_mock.assert_called_once_with(
+            oracle="destroy target creature",
+            top_k=24,
+            set_codes=[],
+        )
+
+    def test_search_page_shows_previous_and_next_links_on_middle_page(self):
+        matches = [
+            CardMatch(
+                card=self.store.fetch_card_by_id("bolt"),
+                score=1.0 - (index * 0.01),
+                mode="oracle",
+                explanation=f"match {index}",
+            )
+            for index in range(20)
+        ]
+
+        with patch("mtg_card_intel.web.app.find_cards", return_value=matches) as find_cards_mock:
+            response = self.client.get(
+                "/search",
+                params={"query_mode": "oracle", "query": "destroy target creature", "page": 2},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        text = response.text
+        self.assertIn("6 shown · Page 2", text)
+        self.assertIn("Previous 6", text)
+        self.assertIn("Next 6", text)
+        self.assertIn("page=3", text)
+        self.assertIn("query=destroy+target+creature", text)
+        find_cards_mock.assert_called_once_with(
+            oracle="destroy target creature",
+            top_k=24,
+            set_codes=[],
+        )
+
     def test_search_page_passes_cached_image_filter_into_oracle_retrieval(self):
         oracle_match = CardMatch(
             card=self.store.fetch_card_by_id("bolt"),
@@ -656,7 +723,7 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         find_cards_mock.assert_called_once_with(
             oracle="destroy target creature",
-            top_k=5,
+            top_k=20,
             set_codes=[],
             has_image=True,
         )
@@ -697,7 +764,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("Concept search: similar meaning, even with different wording.", text)
         find_cards_mock.assert_called_once_with(
             semantic="kill any monster",
-            top_k=3,
+            top_k=12,
             set_codes=[],
         )
 
@@ -751,7 +818,7 @@ class WebAppTests(unittest.TestCase):
         )
         find_cards_mock.assert_called_once_with(
             semantic="blink creatures",
-            top_k=5,
+            top_k=20,
             set_codes=[],
             normalize_mtg_lingo=True,
         )
@@ -827,7 +894,7 @@ class WebAppTests(unittest.TestCase):
         self.assertNotIn("normalize_mtg_lingo=True", response.text)
         find_cards_mock.assert_called_once_with(
             name="Lightning Bolt",
-            top_k=5,
+            top_k=20,
             set_codes=[],
         )
 
@@ -847,7 +914,7 @@ class WebAppTests(unittest.TestCase):
         self.assertNotIn("normalize_mtg_lingo=True", response.text)
         find_cards_mock.assert_called_once_with(
             oracle="destroy target creature",
-            top_k=5,
+            top_k=20,
             set_codes=[],
         )
 
@@ -880,7 +947,7 @@ class WebAppTests(unittest.TestCase):
         )
         find_cards_mock.assert_called_once_with(
             semantic="kill any monster",
-            top_k=3,
+            top_k=12,
             set_codes=["lea"],
             min_score=0.35,
         )

@@ -973,6 +973,23 @@ main.shell {
   margin: 0.5rem 0 0;
 }
 
+.results-pagination {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
+}
+
+.results-pagination-links {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.pagination-disabled {
+  pointer-events: none;
+  opacity: 0.55;
+}
+
 .oracle-snippet {
   color: #2c2c2c;
   line-height: 1.5;

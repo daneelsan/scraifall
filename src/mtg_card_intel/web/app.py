@@ -63,7 +63,8 @@ class SearchControls:
     oracle: str = ""
     semantic: str = ""
     set_codes_input: str = ""
-    top_k: int = 5
+    top_k: int = 6
+    page: int = 1
     semantic_min_score: float | None = None
     semantic_min_score_input: str = ""
     normalize_mtg_lingo: bool = False
@@ -261,12 +262,19 @@ def _effective_art_set_codes(controls: ArtSearchControls) -> list[str]:
 def _parse_controls(request: Request) -> SearchControls:
     """Parse request query parameters into a typed search-controls object."""
 
-    raw_top_k = request.query_params.get("top_k", "5")
+    raw_top_k = request.query_params.get("top_k", "6")
     try:
         top_k = int(raw_top_k)
     except ValueError:
-        top_k = 5
+        top_k = 6
     top_k = max(1, min(top_k, 20))
+
+    raw_page = request.query_params.get("page", "1")
+    try:
+        page = int(raw_page)
+    except ValueError:
+        page = 1
+    page = max(1, page)
 
     semantic_min_score_input = request.query_params.get("semantic_min_score", "").strip()
     semantic_min_score = None
@@ -313,6 +321,7 @@ def _parse_controls(request: Request) -> SearchControls:
         semantic=semantic,
         set_codes_input=request.query_params.get("set_codes", "").strip(),
         top_k=top_k,
+        page=page,
         semantic_min_score=semantic_min_score,
         semantic_min_score_input=semantic_min_score_input,
         normalize_mtg_lingo=(
@@ -453,8 +462,32 @@ def _filter_matches(matches: list[CardMatch], *, has_image_only: bool) -> list[C
     return [match for match in matches if match.card.scryfall_id in image_urls]
 
 
-def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | None]:
-    """Run the requested search workflow and return matches plus an optional note."""
+def _search_page_url(controls: SearchControls, *, page: int) -> str:
+    """Build one search-page URL that preserves the current controls."""
+
+    params: dict[str, str] = {
+        "query_mode": controls.query_mode,
+        "query": controls.query,
+        "set_codes": controls.set_codes_input,
+        "top_k": str(controls.top_k),
+    }
+    if page > 1:
+        params["page"] = str(page)
+    if controls.has_image_only:
+        params["has_image_only"] = "1"
+    if controls.show_explanations:
+        params["show_explanations"] = "1"
+    if controls.fuzzy_name:
+        params["fuzzy_name"] = "1"
+    if controls.normalize_mtg_lingo and controls.query_mode == "semantic":
+        params["normalize_mtg_lingo"] = "1"
+    if controls.semantic_min_score_input:
+        params["semantic_min_score"] = controls.semantic_min_score_input
+    return "/search?" + urlencode(params)
+
+
+def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | None, bool]:
+    """Run the requested search workflow and return one page of matches."""
 
     has_name_query = bool(controls.name)
     has_oracle_query = bool(controls.oracle)
@@ -466,10 +499,12 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
         return [], (
             "Use either card name, Rules text, or Concept search in one search, "
             "not more than one at once."
-        )
+        ), False
 
     if not has_name_query and not has_oracle_query and not has_semantic_query:
-        return [], None
+        return [], None, False
+
+    fetch_limit = min(200, max((controls.top_k * controls.page) + 1, controls.top_k * 4))
 
     if has_semantic_query:
         state = read_text_index_state()
@@ -478,10 +513,10 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
                 "Concept search is not ready yet. Run "
                 f"`{semantic_index_command()}` first, or use "
                 f"`{semantic_index_command(force=True)}` for a full rebuild."
-            )
+            ), False
         semantic_kwargs: dict[str, Any] = dict(
             semantic=controls.semantic,
-            top_k=controls.top_k,
+            top_k=fetch_limit,
             set_codes=set_codes,
         )
         if controls.has_image_only:
@@ -490,28 +525,32 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
             semantic_kwargs["normalize_mtg_lingo"] = True
         if controls.semantic_min_score is not None:
             semantic_kwargs["min_score"] = controls.semantic_min_score
-        matches = find_cards(**semantic_kwargs)
+        all_matches = find_cards(**semantic_kwargs)
     elif has_oracle_query:
         oracle_kwargs: dict[str, Any] = dict(
             oracle=controls.oracle,
-            top_k=controls.top_k,
+            top_k=fetch_limit,
             set_codes=set_codes,
         )
         if controls.has_image_only:
             oracle_kwargs["has_image"] = True
-        matches = find_cards(**oracle_kwargs)
+        all_matches = find_cards(**oracle_kwargs)
     else:
         name_kwargs: dict[str, Any] = dict(
             name=controls.name,
-            top_k=controls.top_k,
+            top_k=fetch_limit,
             set_codes=set_codes,
         )
         if controls.has_image_only:
             name_kwargs["has_image"] = True
-        matches = find_cards(**name_kwargs)
-    matches = _filter_matches(matches, has_image_only=controls.has_image_only)
+        all_matches = find_cards(**name_kwargs)
+    matches = _filter_matches(all_matches, has_image_only=controls.has_image_only)
+    start_index = (controls.page - 1) * controls.top_k
+    end_index = start_index + controls.top_k
+    has_next_page = len(matches) > end_index
+    matches = matches[start_index:end_index]
     if matches:
-        return matches, None
+        return matches, None, has_next_page
 
     if has_name_query and controls.fuzzy_name:
         fuzzy_card = find_card_by_name(controls.name, fuzzy=True)
@@ -525,9 +564,9 @@ def _search_results(controls: SearchControls) -> tuple[list[CardMatch], str | No
                     mode="name_fuzzy",
                     explanation="Fuzzy fallback recovered the closest card name.",
                 )
-            ], "No direct name match; showing the closest fuzzy match."
+            ], "No direct name match; showing the closest fuzzy match.", False
 
-    return [], "No matching cards found in the local database."
+    return [], "No matching cards found in the local database.", False
 
 
 def _build_example_call(controls: SearchControls) -> str:
@@ -1161,11 +1200,12 @@ def create_app() -> FastAPI:
         controls = _parse_controls(request)
         matches: list[CardMatch] = []
         status_message: str | None = None
+        has_next_page = False
         card_image_urls: dict[str, str] = {}
         query_interpretation = _build_query_interpretation(controls)
         has_query = bool(controls.name or controls.oracle or controls.semantic)
         if settings.database_path.exists() and has_query:
-            matches, status_message = _search_results(controls)
+            matches, status_message, has_next_page = _search_results(controls)
             card_image_urls = _match_image_urls(matches)
         elif has_query:
             status_message = "Local database not found yet. Run sync_bulk_data() first."
@@ -1183,6 +1223,15 @@ def create_app() -> FastAPI:
                 ),
                 "status_message": status_message,
                 "result_count": len(matches),
+                "current_page": controls.page,
+                "has_prev_page": controls.page > 1,
+                "has_next_page": has_next_page,
+                "prev_page_url": _search_page_url(controls, page=controls.page - 1)
+                if controls.page > 1
+                else None,
+                "next_page_url": _search_page_url(controls, page=controls.page + 1)
+                if has_next_page
+                else None,
                 "example_call": _build_example_call(controls),
                 "query_interpretation": query_interpretation,
             },
