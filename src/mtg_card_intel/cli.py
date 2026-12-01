@@ -93,36 +93,21 @@ def _print_image_index_status(*, image_version: str, set_codes: list[str]) -> No
     settings = get_settings()
     store = SQLiteStore(settings.database_path)
     store.initialize()
-    source_stats = store.fetch_image_embedding_source_stats(
-        image_version=image_version,
-        set_codes=set_codes,
-    )
-    exact_run = store.get_latest_completed_image_index_run(
-        model_name=settings.local_image_embedding_model,
-        image_version=image_version,
-        set_scope=set_codes,
-    )
-    latest_run = _resolve_covering_image_index_run(
-        store,
-        model_name=settings.local_image_embedding_model,
-        image_version=image_version,
-        set_codes=set_codes,
-        source_stats=source_stats,
-    )
+    payload = _image_index_status_payload(store, image_version=image_version, set_codes=set_codes)
     universe = _format_set_scope(set_codes)
-
-    if latest_run is None:
+    if payload["status"] != "fresh":
         print(
             f"[scraifall] Image index status: universe={universe}, version={image_version}, "
-            f"model={settings.local_image_embedding_model}, cached_source_images={source_stats['cached_count']}, "
-            "index=missing"
+            f"model={settings.local_image_embedding_model}, indexed_count={payload['indexed_count']}, "
+            f"cached_source_images={payload['cached_source_images']}, status={payload['status']}, "
+            f"reason={payload['reason']}"
         )
         return
 
     print(
         f"[scraifall] Image index status: universe={universe}, version={image_version}, "
-        f"model={settings.local_image_embedding_model}, indexed_count={int(latest_run['indexed_count'] or 0)}, "
-        f"cached_source_images={source_stats['cached_count']}, last_completed={latest_run['ended_at']}"
+        f"model={settings.local_image_embedding_model}, indexed_count={payload['indexed_count']}, "
+        f"cached_source_images={payload['cached_source_images']}, last_completed={payload['updated_at']}"
     )
 
 
@@ -216,26 +201,39 @@ def _image_index_status_payload(store: SQLiteStore, *, image_version: str, set_c
 
     if latest_run is None:
         reason = "image index has not been built yet"
+        status = "missing"
+        indexed_count = 0
+        updated_at = None
+        failed_count = 0
         if exact_run is not None:
+            indexed_count = int(exact_run["indexed_count"] or 0)
+            updated_at = exact_run["ended_at"]
+            failed_count = int(exact_run["failed_count"] or 0)
+            if failed_count > 0 and indexed_count + failed_count == source_stats["cached_count"]:
+                status = "partial"
+                reason = exact_run["message"] or f"{failed_count} cached file(s) failed during embedding"
             if int(exact_run["indexed_count"] or 0) != source_stats["cached_count"]:
-                reason = "cached image count changed"
+                if status != "partial":
+                    reason = "cached image count changed"
             elif (
                 source_stats["latest_downloaded_at"]
                 and exact_run["ended_at"]
                 and source_stats["latest_downloaded_at"] > exact_run["ended_at"]
             ):
-                reason = "image corpus was updated after the last image-index run"
+                if status != "partial":
+                    reason = "image corpus was updated after the last image-index run"
         return {
-            "status": "missing",
+            "status": status,
             "reason": reason,
             "collection_name": settings.art_collection_name,
             "provider": runtime["provider"],
             "model_name": runtime["model_name"],
             "image_version": image_version,
-            "indexed_count": 0,
+            "indexed_count": indexed_count,
             "cached_source_images": source_stats["cached_count"],
-            "updated_at": None,
+            "updated_at": updated_at,
             "set_scope": set_codes,
+            "failed_to_index_count": failed_count,
         }
     return {
         "status": "fresh",
@@ -249,6 +247,7 @@ def _image_index_status_payload(store: SQLiteStore, *, image_version: str, set_c
         "updated_at": latest_run["ended_at"],
         "set_scope": set_codes,
         "run_id": int(latest_run["id"]),
+        "failed_to_index_count": int(latest_run["failed_count"] or 0),
     }
 
 

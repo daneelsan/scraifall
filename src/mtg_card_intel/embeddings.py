@@ -525,6 +525,7 @@ def build_image_index(
     indexed_count = 0
     skipped_count = 0
     failed_count = 0
+    unreadable_count = 0
 
     eligible = [
         record
@@ -548,6 +549,8 @@ def build_image_index(
                 embeddings = image_provider.embed_images([local_path])
             except Exception as exc:
                 failed_count += 1
+                if "cannot identify image file" in str(exc).lower():
+                    unreadable_count += 1
                 _log(verbose, f"Failed to embed {local_path}: {exc}")
                 continue
 
@@ -579,6 +582,16 @@ def build_image_index(
 
         status = "completed"
         message = None
+        if unreadable_count > 0 and unreadable_count == failed_count:
+            plural = "s" if unreadable_count != 1 else ""
+            verb = "are" if unreadable_count != 1 else "is"
+            message = (
+                f"{unreadable_count} cached file{plural} unreadable during embedding; "
+                f"{verb} present on disk but could not be indexed."
+            )
+        elif failed_count > 0:
+            plural = "s" if failed_count != 1 else ""
+            message = f"{failed_count} cached file{plural} failed during embedding."
     except Exception as exc:
         status = "failed"
         message = str(exc)

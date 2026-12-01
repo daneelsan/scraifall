@@ -720,6 +720,33 @@ class RetrievalTests(unittest.TestCase):
                 provider=BrokenImageProvider(),
             )
 
+    def test_build_image_index_records_unreadable_cached_file_message(self):
+        fake_client = FakeImageClient()
+
+        class BrokenImageProvider(FakeImageProvider):
+            def embed_images(self, paths):
+                if "healer_cat_art_crop" in str(paths[0]):
+                    raise OSError("cannot identify image file")
+                return super().embed_images(paths)
+
+        with patch("mtg_card_intel.embeddings.get_chroma_client", return_value=fake_client):
+            build_image_index(
+                image_version="art_crop",
+                rebuild=True,
+                verbose=False,
+                settings=self.settings,
+                provider=BrokenImageProvider(),
+            )
+
+        with connect(self.settings.database_path) as conn:
+            run_row = conn.execute(
+                "SELECT indexed_count, failed_count, message FROM image_index_runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+
+        self.assertEqual(run_row["failed_count"], 1)
+        self.assertEqual(run_row["indexed_count"], 2)
+        self.assertIn("1 cached file unreadable during embedding", run_row["message"])
+
     def test_ensure_image_index_skips_when_index_is_fresh(self):
         fake_client = FakeImageClient()
         fake_provider = FakeImageProvider()

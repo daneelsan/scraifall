@@ -765,6 +765,24 @@ def _image_index_readiness(
     )
     if latest_run is None:
         set_scope = ",".join(code.upper() for code in set_codes)
+        exact_run = store.get_latest_completed_image_index_run(
+            model_name=settings.local_image_embedding_model,
+            image_version=image_version,
+            set_scope=set_codes,
+        )
+        if exact_run is not None:
+            failed_count = int(exact_run["failed_count"] or 0)
+            indexed_count = int(exact_run["indexed_count"] or 0)
+            cached_count = int(source_stats.get("cached_count") or 0)
+            if failed_count > 0 and indexed_count + failed_count == cached_count:
+                detail = exact_run["message"] or f"{failed_count} cached file(s) failed during embedding."
+                return {
+                    "status": "blocked",
+                    "message": (
+                        f"The local image index is incomplete for the active image universe: {detail} "
+                        "Repair or remove the unreadable cached file, then rerun `uv run scraifall index images --ensure`."
+                    ),
+                }
         return {
             "status": "blocked",
             "message": (

@@ -526,6 +526,48 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(payload["presentation_guidance"]["answer_mode"], "status_summary")
         self.assertIn("Summarize readiness", payload["presentation_guidance"]["transparency_note"])
 
+    def test_get_system_status_surfaces_unreadable_cached_image_reason(self):
+        with (
+            patch("mtg_card_intel.mcp_server._cli_text_index_status_payload") as text_mock,
+            patch("mtg_card_intel.mcp_server._cli_image_cache_status_payload") as corpus_mock,
+            patch("mtg_card_intel.mcp_server._cli_image_index_status_payload") as image_mock,
+        ):
+            text_mock.return_value = {
+                "status": "fresh",
+                "reason": None,
+                "collection_name": "cards_text",
+                "provider": "local",
+                "indexed_count": 1,
+                "updated_at": "2026-11-24T01:00:00+00:00",
+            }
+            corpus_mock.return_value = {
+                "set_scope": ["lea", "dom"],
+                "total_cards": 1,
+                "cached_cards_by_version": {"normal": 1, "art_crop": 1},
+                "latest_run": None,
+            }
+            image_mock.return_value = {
+                "status": "partial",
+                "reason": "1 cached file unreadable during embedding; is present on disk but could not be indexed.",
+                "collection_name": "art_images",
+                "provider": "local_image",
+                "model_name": "openai/clip-vit-base-patch32",
+                "image_version": "art_crop",
+                "indexed_count": 8148,
+                "cached_source_images": 8149,
+                "updated_at": "2026-11-24T01:00:00+00:00",
+                "set_scope": ["lea", "dom"],
+                "failed_to_index_count": 1,
+            }
+
+            payload = get_system_status_tool(settings=self.settings)
+
+        self.assertEqual(payload["status"], "partial")
+        self.assertFalse(payload["demo_readiness"]["art_concept_search"]["ready"])
+        self.assertIn("unreadable", payload["demo_readiness"]["art_concept_search"]["reason"])
+        self.assertEqual(payload["image_index"]["status"], "partial")
+        self.assertEqual(payload["image_index"]["failed_to_index_count"], 1)
+
     def test_get_system_status_accepts_covering_image_index_run(self):
         run_id = self.store.start_image_index_run(
             model_name=self.settings.local_image_embedding_model,
